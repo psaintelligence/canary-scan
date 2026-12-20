@@ -27,6 +27,7 @@ nav = [
             "license.md",
         ] },
     ] },
+    { "PyPI" = "https://pypi.org/project/canary-scan/" },
     { "GitHub" = "https://github.com/psaintelligence" },
     { "PSA Intelligence" = "https://www.psaintelligence.com" },
 ]
