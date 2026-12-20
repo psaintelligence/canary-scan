@@ -2,6 +2,7 @@ import datetime
 import time
 from unittest.mock import patch
 
+from canary_scan.lib.config import Bucket
 from canary_scan.lib.models import FileRecord
 from canary_scan.lib.runners import safe_subprocess
 from canary_scan.lib.state import StateManager
@@ -44,6 +45,7 @@ def test_stage_timing_distinct(tmp_path):
     state._stage_start_times["inventory"] = time.time() - 3600
     state.stage_completed("inventory", 0, "dummy.json")
 
+    assert state._state is not None
     status = state._state.stages["inventory"]
     assert status.started != status.finished
 
@@ -64,7 +66,7 @@ def test_scanners_emit_info_on_exception(tmp_path):
         size=10,
         mtime="2026",
         mime="image/png",
-        bucket="image",
+        bucket=Bucket.IMAGE,
         extension=".png",
     )
     logger = RunLogger(tmp_path / "test.log")

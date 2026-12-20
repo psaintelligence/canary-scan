@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import email
+import hashlib
 import json
 import os
 import re
+import shutil
+import stat
 import sys
 import tarfile
+import tempfile
 import zipfile
 import zlib
 from concurrent.futures import ProcessPoolExecutor
@@ -16,12 +21,62 @@ from pathlib import Path
 from canary_scan.lib.config import CANARYTOKEN_PATH_PATTERNS, Bucket, Severity
 from canary_scan.lib.io import write_jsonl
 from canary_scan.lib.models import FileRecord, Finding, make_info_finding
-from canary_scan.lib.runners import RunLogger, safe_subprocess
+from canary_scan.lib.runners import RunLogger, resolve_tool_cmd, safe_subprocess
 
 URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 FTP_RE = re.compile(r"ftp://[^\s\"'<>]+", re.IGNORECASE)
 UNC_RE = re.compile(r"\\\\[\w.-]+\\[\w.-]+")
 IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
+MAX_ARCHIVE_MEMBERS = 1000
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MiB
+MAX_ZIP_MEMBER_SIZE = 20 * 1024 * 1024  # 20 MiB
+MAX_ZLIB_DECOMPRESS_BYTES = 10 * 1024 * 1024  # 10 MiB
+
+TAR_EXTENSIONS = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")
+
+PDFID_KEYWORDS = (
+    "/JS",
+    "/JavaScript",
+    "/OpenAction",
+    "/AA",
+    "/URI",
+    "/Launch",
+    "/GoToR",
+    "/EmbeddedFile",
+    "/XFA",
+    "/RichMedia",
+)
+
+XML_ENTITY_RE = re.compile(
+    r"<!ENTITY\s+(?:%\s+)?\S+\s+(?:SYSTEM|PUBLIC)\s+(?:[\"'][^\"']*[\"']\s+)?[\"']([^\"']+)[\"']",
+    re.IGNORECASE,
+)
+XML_EXTERNAL_DTD_RE = re.compile(
+    r"<!DOCTYPE\s+\S+\s+(?:SYSTEM|PUBLIC)\s+(?:[\"'][^\"']*[\"']\s+)?[\"']([^\"']+)[\"']",
+    re.IGNORECASE,
+)
+
+
+def _read_zip_member_bounded(z: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> bytes | None:
+    """Read a ZIP member up to ``max_bytes``; return None if it exceeds the cap."""
+    chunks: list[bytes] = []
+    total = 0
+    with z.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                return None
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _is_zip_symlink(info: zipfile.ZipInfo) -> bool:
+    ext_attr = getattr(info, "external_attr", 0)
+    return isinstance(ext_attr, int) and stat.S_ISLNK(ext_attr >> 16)
 
 
 def _clean_url(url: str) -> tuple[str, bool]:
@@ -136,34 +191,42 @@ def run(
     workers: int = 4,
     max_archive_depth: int = 3,
     enable_specialized: bool = False,
+    keep_tmp: bool = False,
 ) -> list[Finding]:
+    from rich.console import Console
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
     findings: list[Finding] = []
     extract_root = outdir / "canary-scan-extract"
     extract_root.mkdir(parents=True, exist_ok=True)
+    err_console = Console(stderr=True)
 
-    with ProcessPoolExecutor(max_workers=workers) as executor:
-        futures = [
-            executor.submit(
-                _process_remote_refs_record, rec, logger, max_archive_depth, enable_specialized, extract_root
-            )
-            for rec in records
-        ]
-        with Progress(
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            MofNCompleteColumn(),
-            TimeRemainingColumn(),
-            transient=True,
-        ) as progress:
-            task = progress.add_task("Scanning remote references...", total=len(records))
-            for future in futures:
-                try:
-                    findings.extend(future.result())
-                except Exception as e:
-                    logger.log(f"Stage remote-refs: future error: {e}")
-                progress.advance(task)
+    try:
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            futures = [
+                executor.submit(
+                    _process_remote_refs_record, rec, logger, max_archive_depth, enable_specialized, extract_root
+                )
+                for rec in records
+            ]
+            with Progress(
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                MofNCompleteColumn(),
+                TimeRemainingColumn(),
+                transient=True,
+                console=err_console,
+            ) as progress:
+                task = progress.add_task("Scanning remote references...", total=len(records))
+                for future in futures:
+                    try:
+                        findings.extend(future.result())
+                    except Exception as e:
+                        logger.log(f"Stage remote-refs: future error: {e}")
+                    progress.advance(task)
+    finally:
+        if not keep_tmp:
+            shutil.rmtree(extract_root, ignore_errors=True)
 
     write_jsonl(findings, outdir / "canary-scan-remote-refs.json")
     logger.log(f"Stage remote-refs: {len(findings)} remote-reference findings")
@@ -181,7 +244,7 @@ def route(
 ) -> list[Finding]:
     if depth > max_depth:
         return [make_info_finding(rec, "remote-refs", f"max archive depth {max_depth} exceeded, not recursing")]
-    if rec.extension == ".lnk":
+    if rec.extension.lower() == ".lnk":
         return c_lnk(rec, logger)
     match bucket:
         case Bucket.PDF:
@@ -235,15 +298,13 @@ def c_pdf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     # In-memory stream extraction & raw bytes URL scan
     PDF_STREAM_RE = re.compile(rb"stream[\r\n\s]+(.*?)[\r\n\s]+endstream", re.DOTALL)
     if raw_bytes:
-        # Find streams and decompress
+        # Find streams and decompress with an upper byte cap to prevent zlib bombs
         for m in PDF_STREAM_RE.finditer(raw_bytes):
             stream_data = m.group(1)
             for wbits in (None, -15):
                 try:
-                    if wbits is None:
-                        decompressed = zlib.decompress(stream_data)
-                    else:
-                        decompressed = zlib.decompress(stream_data, wbits)
+                    decomp = zlib.decompressobj() if wbits is None else zlib.decompressobj(wbits)
+                    decompressed = decomp.decompress(stream_data, MAX_ZLIB_DECOMPRESS_BYTES)
                     decomp_text = decompressed.decode("utf-8", errors="ignore")
                     findings.extend(
                         _scan_raw_text(
@@ -279,58 +340,48 @@ def c_pdf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
         timeout=60,
     )
     if result.returncode == 0:
-        for line in result.stdout.splitlines():
-            line = line.strip()
-            if "/Encrypt" in line:
-                parts = line.split()
-                if len(parts) >= 2:
-                    try:
-                        count = int(parts[1])
-                        if count > 0:
-                            findings.append(
-                                Finding.from_file_record(
-                                    rec,
-                                    "remote-refs",
-                                    "encrypted_file",
-                                    "pdf_encrypt",
-                                    "PDF is encrypted / password-protected (/Encrypt dictionary present)",
-                                    line,
-                                    "pdfid",
-                                    Severity.MEDIUM,
-                                    0.9,
-                                )
-                            )
-                    except ValueError:
-                        pass
-            elif any(
-                k in line
-                for k in (
-                    "/JS",
-                    "/JavaScript",
-                    "/OpenAction",
-                    "/AA",
-                    "/URI",
-                    "/Launch",
-                    "/GoToR",
-                    "/EmbeddedFile",
-                    "/XFA",
-                    "/RichMedia",
+        for raw_line in result.stdout.splitlines():
+            line = raw_line.strip()
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            keyword = parts[0]
+            count_match = re.match(r"^(\d+)", parts[1])
+            if not count_match:
+                continue
+            count = int(count_match.group(1))
+            if count <= 0:
+                continue
+
+            if keyword == "/Encrypt":
+                findings.append(
+                    Finding.from_file_record(
+                        rec,
+                        "remote-refs",
+                        "encrypted_file",
+                        "pdf_encrypt",
+                        "PDF is encrypted / password-protected (/Encrypt dictionary present)",
+                        line,
+                        "pdfid",
+                        Severity.MEDIUM,
+                        0.9,
+                    )
                 )
-            ):
+            elif keyword in PDFID_KEYWORDS:
                 findings.append(
                     Finding.from_file_record(
                         rec,
                         "remote-refs",
                         "javascript"
-                        if "/JS" in line or "/JavaScript" in line
+                        if keyword in ("/JS", "/JavaScript")
                         else "open_action"
-                        if "/OpenAction" in line or "/AA" in line
+                        if keyword in ("/OpenAction", "/AA")
                         else "active_url",
-                        line.split()[0] if line else "",
+                        keyword,
                         f"PDF contains suspicious element: {line}",
                         line,
                         "pdfid",
-                        Severity.HIGH if "/JS" in line else Severity.CRITICAL,
+                        Severity.HIGH if keyword in ("/JS", "/JavaScript") else Severity.CRITICAL,
                         0.8,
                     )
                 )
@@ -393,7 +444,7 @@ def c_pdf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
 
 def c_rtf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     findings: list[Finding] = []
-    result = safe_subprocess(["rtfobj", "--", rec.path], logger=logger, timeout=60)
+    result = safe_subprocess([*resolve_tool_cmd("rtfobj"), "--", rec.path], logger=logger, timeout=60)
     if result.returncode == 0:
         if "objdata" in result.stdout.lower() or "OLE" in result.stdout:
             findings.append(
@@ -432,10 +483,10 @@ def c_rtf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
 def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     findings: list[Finding] = []
     dde_re = re.compile(r"\b(DDE|DDEAUTO)\b", re.IGNORECASE)
-    MAX_ZIP_MEMBER_SIZE = 20 * 1024 * 1024
     try:
         with zipfile.ZipFile(rec.path) as z:
-            for info in z.infolist():
+            infolist = z.infolist()
+            for info in infolist:
                 if info.flag_bits & 0x1:
                     findings.append(
                         Finding.from_file_record(
@@ -452,16 +503,20 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                     )
                     return findings
 
-            names = z.namelist()
-            for name in names:
-                try:
-                    info = z.getinfo(name)
-                except KeyError:
-                    continue
-                if info.is_dir() or info.file_size > MAX_ZIP_MEMBER_SIZE:
+            total_bytes = 0
+            member_count = 0
+            for info in infolist:
+                member_count += 1
+                if member_count > MAX_ARCHIVE_MEMBERS:
+                    logger.log(f"Stage remote-refs: OOXML member cap ({MAX_ARCHIVE_MEMBERS}) exceeded on {rec.path}")
+                    break
+                if info.is_dir() or _is_zip_symlink(info):
                     continue
 
-                if "printersettings" in name.lower():
+                name = info.filename
+                name_lower = name.lower()
+
+                if "printersettings" in name_lower:
                     findings.append(
                         Finding.from_file_record(
                             rec,
@@ -470,13 +525,13 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                             "ooxml_printer_settings",
                             f"OOXML contains embedded printer settings: {name}",
                             name,
-                            "unzip",
+                            "zipfile",
                             Severity.INFO,
                             0.6,
                         )
                     )
 
-                if "oleobject" in name.lower() or "activex" in name.lower() or "embeddings" in name.lower():
+                if "oleobject" in name_lower or "activex" in name_lower or "embeddings" in name_lower:
                     findings.append(
                         Finding.from_file_record(
                             rec,
@@ -485,13 +540,13 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                             name.split("/")[-1],
                             f"OOXML contains embedded object: {name}",
                             name,
-                            "unzip",
+                            "zipfile",
                             Severity.HIGH,
                             0.7,
                         )
                     )
 
-                if "vbaproject" in name.lower():
+                if "vbaproject" in name_lower:
                     findings.append(
                         Finding.from_file_record(
                             rec,
@@ -500,20 +555,33 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                             "vba",
                             f"OOXML contains VBA project: {name}",
                             name,
-                            "unzip",
+                            "zipfile",
                             Severity.HIGH,
                             0.8,
                         )
                     )
 
+                remaining = MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_bytes
+                if remaining <= 0:
+                    logger.log(
+                        f"Stage remote-refs: OOXML uncompressed cap ({MAX_ARCHIVE_UNCOMPRESSED_BYTES}) exceeded on {rec.path}"
+                    )
+                    break
+                limit = min(MAX_ZIP_MEMBER_SIZE, remaining)
+                if info.file_size > limit:
+                    continue
+
                 try:
-                    raw_data = z.read(name)
+                    raw_data = _read_zip_member_bounded(z, info, limit)
                 except Exception:
                     continue
+                if raw_data is None:
+                    continue
+                total_bytes += len(raw_data)
 
                 data = raw_data.decode("utf-8", errors="replace")
 
-                if name.endswith("core.xml"):
+                if name_lower.endswith("core.xml"):
                     for creator in re.findall(r"<dc:creator>([^<]+)</dc:creator>", data):
                         findings.append(
                             Finding.from_file_record(
@@ -523,7 +591,7 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                                 "ooxml_creator",
                                 f"OOXML metadata contains creator name: {creator}",
                                 creator,
-                                "unzip+regex",
+                                "zipfile+regex",
                                 Severity.LOW,
                                 0.8,
                             )
@@ -537,7 +605,7 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                                 "ooxml_last_modifier",
                                 f"OOXML metadata contains last modifier: {modifier}",
                                 modifier,
-                                "unzip+regex",
+                                "zipfile+regex",
                                 Severity.LOW,
                                 0.8,
                             )
@@ -551,15 +619,15 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                                 "ooxml_last_printed",
                                 f"OOXML metadata contains last printed timestamp: {printed}",
                                 printed,
-                                "unzip+regex",
+                                "zipfile+regex",
                                 Severity.LOW,
                                 0.8,
                             )
                         )
 
-                if dde_re.search(data):
-                    match = dde_re.search(data)
-                    context = data[max(0, match.start() - 100) : min(len(data), match.end() + 100)]
+                dde_match = dde_re.search(data)
+                if dde_match is not None:
+                    context = data[max(0, dde_match.start() - 100) : min(len(data), dde_match.end() + 100)]
                     findings.append(
                         Finding.from_file_record(
                             rec,
@@ -568,21 +636,23 @@ def c_ooxml(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                             "dde_link",
                             f"OOXML part {name} contains DDE / DDEAUTO link",
                             context.strip(),
-                            "unzip+rg",
+                            "zipfile+regex",
                             Severity.CRITICAL,
                             0.9,
                         )
                     )
 
-                if name.endswith(".rels") and 'TargetMode="External"' in data:
-                    findings.extend(_scan_raw_text(rec, data, "unzip+rg", "external_rel", Severity.CRITICAL, 0.9))
-                elif any(p in name.lower() for p in ("header", "footer", "document.xml", "[content_types].xml")):
-                    findings.extend(_scan_raw_text(rec, data, "unzip+rg", name.split("/")[-1], Severity.HIGH, 0.8))
-                elif "customxml" in name.lower():
-                    findings.extend(_scan_raw_text(rec, data, "unzip+rg", "customxml", Severity.MEDIUM, 0.6))
+                if name_lower.endswith(".rels") and 'TargetMode="External"' in data:
+                    findings.extend(_scan_raw_text(rec, data, "zipfile+regex", "external_rel", Severity.CRITICAL, 0.9))
+                elif any(p in name_lower for p in ("header", "footer", "document.xml", "[content_types].xml")):
+                    findings.extend(_scan_raw_text(rec, data, "zipfile+regex", name.split("/")[-1], Severity.HIGH, 0.8))
+                elif "customxml" in name_lower:
+                    findings.extend(_scan_raw_text(rec, data, "zipfile+regex", "customxml", Severity.MEDIUM, 0.6))
                 else:
                     findings.extend(
-                        _scan_raw_text(rec, data, "unzip+rg", f"zip_member_{name.split('/')[-1]}", Severity.HIGH, 0.7)
+                        _scan_raw_text(
+                            rec, data, "zipfile+regex", f"zip_member_{name.split('/')[-1]}", Severity.HIGH, 0.7
+                        )
                     )
 
     except Exception as e:
@@ -610,20 +680,45 @@ def c_odf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     findings: list[Finding] = []
     try:
         with zipfile.ZipFile(rec.path) as z:
-            for name in z.namelist():
-                if name.endswith(".xml"):
-                    data = z.read(name).decode("utf-8", errors="replace")
-                    if name in ("content.xml", "styles.xml", "meta.xml"):
-                        findings.extend(
-                            _scan_raw_text(
-                                rec,
-                                data,
-                                "unzip+rg",
-                                name,
-                                Severity.MEDIUM if name == "meta.xml" else Severity.CRITICAL,
-                                0.8,
-                            )
-                        )
+            total_bytes = 0
+            member_count = 0
+            for info in z.infolist():
+                member_count += 1
+                if member_count > MAX_ARCHIVE_MEMBERS:
+                    logger.log(f"Stage remote-refs: ODF member cap ({MAX_ARCHIVE_MEMBERS}) exceeded on {rec.path}")
+                    break
+                if info.is_dir() or _is_zip_symlink(info):
+                    continue
+                name = info.filename
+                name_lower = name.lower()
+                if not name_lower.endswith(".xml"):
+                    continue
+                if name_lower not in ("content.xml", "styles.xml", "meta.xml"):
+                    continue
+                remaining = MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_bytes
+                if remaining <= 0:
+                    logger.log(
+                        f"Stage remote-refs: ODF uncompressed cap ({MAX_ARCHIVE_UNCOMPRESSED_BYTES}) exceeded on {rec.path}"
+                    )
+                    break
+                limit = min(MAX_ZIP_MEMBER_SIZE, remaining)
+                if info.file_size > limit:
+                    continue
+                raw_data = _read_zip_member_bounded(z, info, limit)
+                if raw_data is None:
+                    continue
+                total_bytes += len(raw_data)
+                data = raw_data.decode("utf-8", errors="replace")
+                findings.extend(
+                    _scan_raw_text(
+                        rec,
+                        data,
+                        "zipfile+regex",
+                        name,
+                        Severity.MEDIUM if name_lower == "meta.xml" else Severity.CRITICAL,
+                        0.8,
+                    )
+                )
     except (zipfile.BadZipFile, OSError) as e:
         logger.log(f"Error parsing ODF file {rec.path}: {e}")
     return findings
@@ -631,7 +726,7 @@ def c_odf(rec: FileRecord, logger: RunLogger) -> list[Finding]:
 
 def c_ole(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     findings: list[Finding] = []
-    result = safe_subprocess(["olevba", "--", rec.path], logger=logger, timeout=60)
+    result = safe_subprocess([*resolve_tool_cmd("olevba"), "--", rec.path], logger=logger, timeout=60)
     if result.returncode == 0 and "VBA" in result.stdout:
         findings.append(
             Finding.from_file_record(
@@ -665,7 +760,7 @@ def c_ole(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                     0.8,
                 )
             )
-    result = safe_subprocess(["oleobj", "--", rec.path], logger=logger, timeout=60)
+    result = safe_subprocess([*resolve_tool_cmd("oleobj"), "--", rec.path], logger=logger, timeout=60)
     if result.returncode == 0 and "embedded" in result.stdout.lower():
         findings.append(
             Finding.from_file_record(
@@ -729,7 +824,7 @@ def c_ole(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     except Exception as e:
         logger.log(f"OLE stream parsing error on {rec.path}: {e}")
 
-    if rec.path.endswith(".msg"):
+    if rec.path.lower().endswith(".msg"):
         findings.extend(c_msg(rec, logger))
     return findings
 
@@ -794,7 +889,7 @@ def c_html(rec: FileRecord, logger: RunLogger) -> list[Finding]:
                             _scan_raw_text(rec, p_val, "mhtml", "part_content_location", Severity.HIGH, 0.8)
                         )
                 body = part.get_payload(decode=True)
-                if body:
+                if isinstance(body, bytes):
                     body_text = body.decode("utf-8", errors="replace")
                     findings.extend(_scan_raw_text(rec, body_text, "mhtml", "part_body", Severity.HIGH, 0.8))
         except Exception as e:
@@ -963,7 +1058,7 @@ def c_email(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     for part in msg.walk():
         if part.get_content_type() == "text/html":
             body = part.get_payload(decode=True)
-            if body:
+            if isinstance(body, bytes):
                 html = body.decode("utf-8", errors="replace")
                 for url in URL_RE.findall(html):
                     if _is_tracking_pixel(html, url):
@@ -1025,49 +1120,105 @@ def c_email(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     return findings
 
 
+def _scan_xml_entities(rec: FileRecord, raw: str, subcategory_prefix: str = "") -> list[Finding]:
+    """Scan raw XML/SVG text for external entities, parameter entities, PUBLIC entities, and external DTDs."""
+    findings: list[Finding] = []
+    sub_xxe = f"{subcategory_prefix}xxe" if subcategory_prefix else "xxe"
+    sub_dtd = f"{subcategory_prefix}external_dtd" if subcategory_prefix else "external_dtd"
+    for m in XML_ENTITY_RE.finditer(raw):
+        findings.append(
+            Finding.from_file_record(
+                rec,
+                "remote-refs",
+                "external_entity",
+                sub_xxe,
+                f"XML external entity (XXE): {m.group(1)}",
+                m.group(1),
+                "regex",
+                Severity.CRITICAL,
+                0.85,
+            )
+        )
+    for m in XML_EXTERNAL_DTD_RE.finditer(raw):
+        findings.append(
+            Finding.from_file_record(
+                rec,
+                "remote-refs",
+                "external_entity",
+                sub_dtd,
+                f"XML external DTD reference: {m.group(1)}",
+                m.group(1),
+                "regex",
+                Severity.CRITICAL,
+                0.85,
+            )
+        )
+    return findings
+
+
 def c_image(rec: FileRecord, logger: RunLogger) -> list[Finding]:
     findings: list[Finding] = []
-    if rec.extension == ".svg":
-        try:
-            from defusedxml import ElementTree as DefusedET
+    if rec.extension.lower() == ".svg":
+        from defusedxml import DefusedXmlException
+        from defusedxml import ElementTree as DefusedET
 
+        raw_svg = _read_text(rec.path)
+        entity_findings = _scan_xml_entities(rec, raw_svg, subcategory_prefix="svg_") if raw_svg else []
+        findings.extend(entity_findings)
+
+        try:
             tree = DefusedET.parse(rec.path)
             root = tree.getroot()
-            for elem in root.iter():
-                for attr_name, attr_val in elem.attrib.items():
-                    if attr_name.endswith("href") or attr_name == "href":
-                        if URL_RE.match(attr_val) or FTP_RE.match(attr_val) or UNC_RE.match(attr_val):
-                            findings.append(
-                                Finding.from_file_record(
-                                    rec,
-                                    "remote-refs",
-                                    "active_url",
-                                    "svg_href",
-                                    f"SVG external href: {attr_val}",
-                                    attr_val,
-                                    "xml",
-                                    Severity.CRITICAL
-                                    if "script" in elem.tag.lower() or UNC_RE.match(attr_val)
-                                    else Severity.HIGH,
-                                    0.8,
+            if root is not None:
+                for elem in root.iter():
+                    for attr_name, attr_val in elem.attrib.items():
+                        if attr_name.endswith("href") or attr_name == "href":
+                            if URL_RE.match(attr_val) or FTP_RE.match(attr_val) or UNC_RE.match(attr_val):
+                                findings.append(
+                                    Finding.from_file_record(
+                                        rec,
+                                        "remote-refs",
+                                        "active_url",
+                                        "svg_href",
+                                        f"SVG external href: {attr_val}",
+                                        attr_val,
+                                        "xml",
+                                        Severity.CRITICAL
+                                        if "script" in elem.tag.lower() or UNC_RE.match(attr_val)
+                                        else Severity.HIGH,
+                                        0.8,
+                                    )
                                 )
+                    if "script" in elem.tag.lower():
+                        findings.append(
+                            Finding.from_file_record(
+                                rec,
+                                "remote-refs",
+                                "javascript",
+                                "svg_script",
+                                "SVG contains <script> element",
+                                elem.tag,
+                                "xml",
+                                Severity.HIGH,
+                                0.8,
                             )
-                if "script" in elem.tag.lower():
-                    findings.append(
-                        Finding.from_file_record(
-                            rec,
-                            "remote-refs",
-                            "javascript",
-                            "svg_script",
-                            "SVG contains <script> element",
-                            elem.tag,
-                            "xml",
-                            Severity.HIGH,
-                            0.8,
                         )
-                    )
-        except Exception:
-            pass
+        except DefusedXmlException as e:
+            findings.append(
+                Finding.from_file_record(
+                    rec,
+                    "remote-refs",
+                    "external_entity",
+                    "svg_xxe",
+                    f"SVG blocked by defusedxml ({type(e).__name__}): {e}",
+                    f"{type(e).__name__}: {e}",
+                    "defusedxml",
+                    Severity.CRITICAL,
+                    0.9,
+                )
+            )
+        except Exception as e:
+            logger.log(f"Stage remote-refs: SVG parse error on {rec.path}: {e}")
     else:
         result = safe_subprocess(["exiftool", "-ee", "-b", "-j", "--", rec.path], logger=logger, timeout=60)
         if result.returncode == 0 and result.stdout.strip():
@@ -1083,10 +1234,10 @@ def c_image(rec: FileRecord, logger: RunLogger) -> list[Finding]:
 
 
 def c_csv(rec: FileRecord) -> list[Finding]:
+    import csv
+
     findings: list[Finding] = []
     try:
-        import csv
-
         p = Path(rec.path)
         if p.stat().st_size > 50 * 1024 * 1024:
             return findings
@@ -1122,35 +1273,23 @@ def c_csv(rec: FileRecord) -> list[Finding]:
 
 
 def c_xml(rec: FileRecord) -> list[Finding]:
-    findings: list[Finding] = []
-    has_error = False
-    try:
-        from defusedxml import ElementTree as DefusedET
+    from defusedxml import DefusedXmlException
+    from defusedxml import ElementTree as DefusedET
 
+    findings: list[Finding] = []
+    defused_err: DefusedXmlException | None = None
+    try:
         DefusedET.parse(rec.path)
+    except DefusedXmlException as e:
+        defused_err = e
     except Exception:
-        has_error = True
+        pass
 
     raw = _read_text(rec.path)
-    if not raw:
-        return findings
+    if raw:
+        entity_findings = _scan_xml_entities(rec, raw)
+        findings.extend(entity_findings)
 
-    for m in re.finditer(r"<!ENTITY\s+\w+\s+SYSTEM\s+[\"']([^\"']+)[\"']", raw, re.IGNORECASE):
-        findings.append(
-            Finding.from_file_record(
-                rec,
-                "remote-refs",
-                "external_entity",
-                "xxe",
-                f"XML external entity (XXE): {m.group(1)}",
-                m.group(1),
-                "regex",
-                Severity.CRITICAL,
-                0.8,
-            )
-        )
-
-    if not has_error:
         for m in re.finditer(r"document\s*\(\s*[\"']([^\"']+)[\"']", raw, re.IGNORECASE):
             findings.append(
                 Finding.from_file_record(
@@ -1165,6 +1304,21 @@ def c_xml(rec: FileRecord) -> list[Finding]:
                     0.7,
                 )
             )
+
+    if defused_err is not None and not any(f.category == "external_entity" for f in findings):
+        findings.append(
+            Finding.from_file_record(
+                rec,
+                "remote-refs",
+                "external_entity",
+                "xxe",
+                f"XML blocked by defusedxml ({type(defused_err).__name__}): {defused_err}",
+                f"{type(defused_err).__name__}: {defused_err}",
+                "defusedxml",
+                Severity.CRITICAL,
+                0.9,
+            )
+        )
     return findings
 
 
@@ -1221,77 +1375,78 @@ def c_archive(
     # Skip the member-list optimisation for those formats and let the
     # extractor populate the destination directly.
     members: list[str] = []
-    if rec.path.lower().endswith((".zip", ".tar", ".tar.gz", ".tgz")) or _is_zip(rec.path):
+    path_lower = rec.path.lower()
+    if path_lower.endswith(".zip") or path_lower.endswith(TAR_EXTENSIONS) or _is_zip(rec.path):
         members = _list_archive_members(rec.path, logger)
-    if not members:
-        # Fall through to extraction for any archive type, including ones
-        # _list_archive_members does not understand (7z, rar, iso, ...).
-        # We still emit the nested-archive info finding below if extraction
-        # yields any members.
-        pass
 
     # Extract into the outdir tree (NOT alongside the source file). Writing
     # into a read-only datasource mount would either fail or violate the
-    # tool's no-mutation guarantee (architecture principle #2).
-    if extract_root is None:
-        extract_root = Path(".canary-scan") / "canary-scan-extract"
-    tmp_root = extract_root / f"{Path(rec.path).name}-d{depth}-{Path(rec.path).stat().st_size}"
-    extracted = _extract_archive(rec.path, tmp_root, logger)
-    if not extracted:
-        # Nothing extracted: maybe encrypted, unsupported, or empty. If we
-        # never had a member list, return findings gathered so far (e.g.
-        # encrypted-zip notice). Otherwise emit the nested info finding.
-        if members:
-            findings.append(
-                Finding.from_file_record(
-                    rec,
-                    "remote-refs",
-                    "archive_nested",
-                    "archive",
-                    f"Archive contains {len(members)} members requiring recursion",
-                    str(members[:10]),
-                    "canary-scan",
-                    Severity.INFO,
-                    0.5,
-                    extras={"member_count": len(members), "depth": depth},
+    # tool's no-mutation guarantee (architecture principle #2). When called
+    # directly without extract_root, use an ephemeral temp dir so we never
+    # leak a `.canary-scan/` directory into the current working directory.
+    with contextlib.ExitStack() as stack:
+        if extract_root is None:
+            active_extract_root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="canary-scan-extract-")))
+        else:
+            active_extract_root = extract_root
+        path_hash = hashlib.sha256(rec.path.encode("utf-8", errors="replace")).hexdigest()[:12]
+        tmp_root = active_extract_root / f"{Path(rec.path).name}-d{depth}-{path_hash}"
+        extracted = _extract_archive(rec.path, tmp_root, logger)
+        if not extracted:
+            # Nothing extracted: maybe encrypted, unsupported, or empty. If we
+            # never had a member list, return findings gathered so far (e.g.
+            # encrypted-zip notice). Otherwise emit the nested info finding.
+            if members:
+                findings.append(
+                    Finding.from_file_record(
+                        rec,
+                        "remote-refs",
+                        "archive_nested",
+                        "archive",
+                        f"Archive contains {len(members)} members requiring recursion",
+                        str(members[:10]),
+                        "canary-scan",
+                        Severity.INFO,
+                        0.5,
+                        extras={"member_count": len(members), "depth": depth},
+                    )
                 )
+            return findings
+        findings.append(
+            Finding.from_file_record(
+                rec,
+                "remote-refs",
+                "archive_nested",
+                "archive",
+                f"Archive contains {len(extracted)} members requiring recursion",
+                str([Path(p).name for p in extracted[:10]]),
+                "canary-scan",
+                Severity.INFO,
+                0.5,
+                extras={"member_count": len(extracted), "depth": depth},
             )
-        return findings
-    findings.append(
-        Finding.from_file_record(
-            rec,
-            "remote-refs",
-            "archive_nested",
-            "archive",
-            f"Archive contains {len(extracted)} members requiring recursion",
-            str([Path(p).name for p in extracted[:10]]),
-            "canary-scan",
-            Severity.INFO,
-            0.5,
-            extras={"member_count": len(extracted), "depth": depth},
         )
-    )
-    if depth >= max_depth:
-        return findings
-    from canary_scan.lib.type_detect import detect_bucket, extension_of
+        if depth >= max_depth:
+            return findings
+        from canary_scan.lib.type_detect import detect_bucket, extension_of
 
-    for mpath in extracted:
-        ext = extension_of(mpath)
-        mime = _quick_mime(mpath)
-        bucket = detect_bucket(mpath, mime, enable_specialized=enable_specialized)
-        sub_rec = FileRecord(
-            path=mpath,
-            sha256="",
-            size=0,
-            mtime="",
-            mime=mime,
-            bucket=bucket.value,
-            extension=ext,
-        )
-        sub_findings = route(sub_rec, bucket, logger, max_depth, enable_specialized, depth + 1, extract_root)
-        for sf in sub_findings:
-            sf.file = f"{rec.path}!/{mpath}"
-            findings.append(sf)
+        for mpath in extracted:
+            ext = extension_of(mpath)
+            mime = _quick_mime(mpath)
+            bucket = detect_bucket(mpath, mime, enable_specialized=enable_specialized)
+            sub_rec = FileRecord(
+                path=mpath,
+                sha256="",
+                size=0,
+                mtime="",
+                mime=mime,
+                bucket=bucket,
+                extension=ext,
+            )
+            sub_findings = route(sub_rec, bucket, logger, max_depth, enable_specialized, depth + 1, active_extract_root)
+            for sf in sub_findings:
+                sf.file = f"{rec.path}!/{mpath}"
+                findings.append(sf)
     return findings
 
 
@@ -1345,10 +1500,11 @@ def _is_tracking_pixel(raw: str, url: str) -> bool:
 
 def _list_archive_members(path: str, logger: RunLogger) -> list[str]:
     try:
-        if path.endswith(".zip") or _is_zip(path):
+        path_lower = path.lower()
+        if path_lower.endswith(".zip") or _is_zip(path):
             with zipfile.ZipFile(path) as z:
                 return z.namelist()
-        if path.endswith((".tar", ".tar.gz", ".tgz")):
+        if path_lower.endswith(TAR_EXTENSIONS):
             with tarfile.open(path) as t:
                 return t.getnames()
     except Exception as e:
@@ -1364,50 +1520,159 @@ def _is_zip(path: str) -> bool:
         return False
 
 
-def _safe_zip_members(zip_file: zipfile.ZipFile, dest: Path) -> list[zipfile.ZipInfo]:
-    safe_members = []
+def _safe_zip_members(
+    zip_file: zipfile.ZipFile,
+    dest: Path,
+    max_members: int = MAX_ARCHIVE_MEMBERS,
+    max_total_bytes: int = MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+) -> list[zipfile.ZipInfo]:
+    safe_members: list[zipfile.ZipInfo] = []
     resolved_dest = dest.resolve()
+    total_bytes = 0
     for info in zip_file.infolist():
+        if len(safe_members) >= max_members:
+            break
+        if _is_zip_symlink(info):
+            continue
+        if info.filename.startswith(("/", "\\")):
+            continue
         target_path = (dest / info.filename).resolve()
-        if resolved_dest in target_path.parents or target_path == resolved_dest:
-            safe_members.append(info)
+        if not (resolved_dest in target_path.parents or target_path == resolved_dest):
+            continue
+        raw_size = getattr(info, "file_size", 0)
+        member_size = raw_size if isinstance(raw_size, int) else 0
+        if member_size < 0 or member_size > MAX_ZIP_MEMBER_SIZE:
+            continue
+        if total_bytes + member_size > max_total_bytes:
+            break
+        total_bytes += member_size
+        safe_members.append(info)
     return safe_members
 
 
-def _safe_tar_members(tar_file: tarfile.TarFile, dest: Path) -> list[tarfile.TarInfo]:
-    safe_members = []
+def _safe_tar_members(
+    tar_file: tarfile.TarFile,
+    dest: Path,
+    max_members: int = MAX_ARCHIVE_MEMBERS,
+    max_total_bytes: int = MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+) -> list[tarfile.TarInfo]:
+    safe_members: list[tarfile.TarInfo] = []
     resolved_dest = dest.resolve()
+    total_bytes = 0
     for info in tar_file.getmembers():
+        if len(safe_members) >= max_members:
+            break
+        # Reject symlinks, hardlinks, devices, FIFOs, and any non-regular/non-directory entry
+        if info.issym() or info.islnk() or info.isdev() or info.ischr() or info.isblk() or info.isfifo():
+            continue
+        if not (info.isfile() or info.isdir()):
+            continue
+        if info.name.startswith(("/", "\\")):
+            continue
         target_path = (dest / info.name).resolve()
-        if resolved_dest in target_path.parents or target_path == resolved_dest:
-            safe_members.append(info)
+        if not (resolved_dest in target_path.parents or target_path == resolved_dest):
+            continue
+        raw_size = getattr(info, "size", 0)
+        member_size = raw_size if isinstance(raw_size, int) else 0
+        if member_size < 0 or member_size > MAX_ZIP_MEMBER_SIZE:
+            continue
+        if total_bytes + member_size > max_total_bytes:
+            break
+        total_bytes += member_size
+        safe_members.append(info)
     return safe_members
 
 
 def _extract_archive(path: str, dest: Path, logger: RunLogger) -> list[str]:
     dest.mkdir(parents=True, exist_ok=True)
     extracted: list[str] = []
+    resolved_dest = dest.resolve()
     try:
+        path_lower = path.lower()
         if _is_zip(path):
             with zipfile.ZipFile(path) as z:
                 safe_members = _safe_zip_members(z, dest)
-                z.extractall(dest, members=safe_members)
-                extracted = [str(dest / n.filename) for n in safe_members if not n.filename.endswith("/")]
-        elif path.endswith((".tar", ".tar.gz", ".tgz")):
+                total_written = 0
+                for info in safe_members:
+                    if info.is_dir() or info.filename.endswith("/"):
+                        continue
+                    remaining = MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_written
+                    if remaining <= 0:
+                        logger.log(f"archive extract cap ({MAX_ARCHIVE_UNCOMPRESSED_BYTES} bytes) reached for {path}")
+                        break
+                    target_path = (dest / info.filename).resolve()
+                    if resolved_dest not in target_path.parents:
+                        continue
+                    target_path.parent.mkdir(parents=True, exist_ok=True)
+                    limit = min(MAX_ZIP_MEMBER_SIZE, remaining)
+                    written = 0
+                    exceeded = False
+                    with z.open(info, "r") as src, open(target_path, "wb") as dst:
+                        while True:
+                            chunk = src.read(65536)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            if written > limit:
+                                exceeded = True
+                                break
+                            dst.write(chunk)
+                    if exceeded:
+                        with contextlib.suppress(OSError):
+                            target_path.unlink()
+                        logger.log(f"archive extract member cap exceeded for {info.filename} in {path}")
+                        continue
+                    total_written += written
+                    extracted.append(str(target_path))
+        elif path_lower.endswith(TAR_EXTENSIONS):
             with tarfile.open(path) as t:
                 safe_members = _safe_tar_members(t, dest)
-                t.extractall(dest, members=safe_members)
-                extracted = [str(dest / m.name) for m in safe_members if m.isfile()]
+                if sys.version_info >= (3, 12):
+                    t.extractall(dest, members=safe_members, filter="data")
+                else:
+                    t.extractall(dest, members=safe_members)
+                for m in safe_members:
+                    if not m.isfile():
+                        continue
+                    full_path = dest / m.name
+                    if full_path.is_symlink():
+                        continue
+                    resolved_path = full_path.resolve()
+                    if resolved_dest in resolved_path.parents and resolved_path.is_file():
+                        extracted.append(str(resolved_path))
         else:
-            result = safe_subprocess(["7z", "x", f"-o{dest}", "-y", "--", path], logger=logger, timeout=120)
+            # -snl disables following/extracting symlinks; -p (empty password) prevents interactive hang
+            result = safe_subprocess(
+                ["7z", "x", "-snl", "-p", f"-o{dest}", "-y", "--", path],
+                logger=logger,
+                timeout=120,
+            )
             if result.returncode == 0:
-                resolved_dest = dest.resolve()
-                for root, _, names in os.walk(dest):
+                total_bytes = 0
+                for root, _, names in os.walk(dest, followlinks=False):
                     for n in names:
+                        if len(extracted) >= MAX_ARCHIVE_MEMBERS:
+                            logger.log(f"7z extract member cap ({MAX_ARCHIVE_MEMBERS}) reached for {path}")
+                            break
                         full_path = Path(root) / n
+                        try:
+                            st = os.lstat(full_path)
+                        except OSError:
+                            continue
+                        if not stat.S_ISREG(st.st_mode):
+                            with contextlib.suppress(OSError):
+                                full_path.unlink()
+                            continue
                         resolved_path = full_path.resolve()
-                        if resolved_dest in resolved_path.parents or resolved_path == resolved_dest:
-                            extracted.append(str(resolved_path))
+                        if resolved_dest not in resolved_path.parents:
+                            continue
+                        if total_bytes + st.st_size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                            logger.log(f"7z extract byte cap ({MAX_ARCHIVE_UNCOMPRESSED_BYTES}) reached for {path}")
+                            break
+                        total_bytes += st.st_size
+                        extracted.append(str(resolved_path))
+                    if len(extracted) >= MAX_ARCHIVE_MEMBERS or total_bytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                        break
     except Exception as e:
         logger.log(f"archive extract error {path}: {e}")
     return extracted

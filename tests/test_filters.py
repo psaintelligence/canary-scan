@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from canary_scan.lib.config import Severity
+from canary_scan.lib.config import Bucket, Severity
 from canary_scan.lib.filters import FilterEngine
 from canary_scan.lib.models import Finding
 
@@ -16,7 +16,7 @@ def test_benign_domain_calibration():
             file="file.pdf",
             sha256="abc",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -50,7 +50,7 @@ def test_custom_allowlist(tmp_path):
             file="f1.pdf",
             sha256="a",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -65,7 +65,7 @@ def test_custom_allowlist(tmp_path):
             file="f2.pdf",
             sha256="b",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -80,7 +80,7 @@ def test_custom_allowlist(tmp_path):
             file="/path/to/safe.pdf",
             sha256="c",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -95,7 +95,7 @@ def test_custom_allowlist(tmp_path):
             file="f3.pdf",
             sha256="d",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="metadata",
             category="metadata_pii",
             subcategory="creator",
@@ -110,7 +110,7 @@ def test_custom_allowlist(tmp_path):
             file="f4.pdf",
             sha256="e",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -138,7 +138,7 @@ def test_custom_denylist(tmp_path):
             file="f1.pdf",
             sha256="a",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -152,7 +152,7 @@ def test_custom_denylist(tmp_path):
             file="f2.pdf",
             sha256="b",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -180,7 +180,7 @@ def test_heuristics_rare_vs_ubiquitous():
             file="f1.pdf",
             sha256="a",
             file_type="pdf",
-            bucket="pdf",
+            bucket=Bucket.PDF,
             stage="remote-refs",
             category="active_url",
             subcategory="uri_action",
@@ -197,7 +197,7 @@ def test_heuristics_rare_vs_ubiquitous():
                 file=f"f{i}.pdf",
                 sha256="abc",
                 file_type="pdf",
-                bucket="pdf",
+                bucket=Bucket.PDF,
                 stage="remote-refs",
                 category="active_url",
                 subcategory="uri_action",
@@ -222,3 +222,72 @@ def test_heuristics_rare_vs_ubiquitous():
     assert len(ubiquitous) == 10
     assert all(f.severity == "medium" for f in ubiquitous)
     assert all(f.confidence == 0.8 for f in ubiquitous)  # 0.9 - 0.1
+
+
+def test_userinfo_domain_bypass_blocked(tmp_path):
+    from canary_scan.lib.filters import _get_domain
+
+    # Crafted URL with benign domain in userinfo must resolve to attacker.com
+    crafted = "https://w3.org:x@attacker.com/beacon.gif"
+    assert _get_domain(crafted) == "attacker.com"
+
+    allowlist_file = tmp_path / "allowlist.txt"
+    allowlist_file.write_text("w3.org\n", encoding="utf-8")
+
+    finding = Finding(
+        file="f1.pdf",
+        sha256="a",
+        file_type=".pdf",
+        bucket=Bucket.PDF,
+        stage="remote-refs",
+        category="active_url",
+        subcategory="uri_action",
+        finding="Found URL",
+        evidence=crafted,
+        tool="pdf-parser",
+        severity="high",
+        confidence=0.8,
+    )
+    engine = FilterEngine(allowlist_path=allowlist_file)
+    evaluated = engine.evaluate([finding])
+    assert len(evaluated) == 1
+    assert evaluated[0].severity == Severity.CRITICAL.value
+
+
+def test_denylist_metadata_elevates(tmp_path):
+    denylist_file = tmp_path / "denylist.json"
+    denylist_file.write_text(json.dumps({"metadata": {"author": ["suspect-user"]}}), encoding="utf-8")
+
+    finding = Finding(
+        file="f1.pdf",
+        sha256="a",
+        file_type=".pdf",
+        bucket=Bucket.PDF,
+        stage="metadata",
+        category="metadata_pii",
+        subcategory="author",
+        finding="Metadata PII",
+        evidence="suspect-user@evil.example",
+        tool="exiftool",
+        severity="medium",
+        confidence=0.6,
+    )
+    engine = FilterEngine(denylist_path=denylist_file)
+    evaluated = engine.evaluate([finding])
+    assert len(evaluated) == 1
+    assert evaluated[0].severity == Severity.CRITICAL.value
+    assert evaluated[0].confidence == 1.0
+
+
+def test_invalid_rule_file_warns(tmp_path, capsys):
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text("{not valid json", encoding="utf-8")
+
+    FilterEngine(allowlist_path=bad_file)
+    captured = capsys.readouterr()
+    assert "failed to load allowlist" in captured.err
+
+    missing_file = tmp_path / "does_not_exist.json"
+    FilterEngine(denylist_path=missing_file)
+    captured2 = capsys.readouterr()
+    assert "denylist file not found" in captured2.err

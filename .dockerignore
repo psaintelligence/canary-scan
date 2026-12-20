@@ -2,7 +2,9 @@
 .github
 .idea
 .venv
+venv
 __pycache__
+*.py[cod]
 canary-scan-out
 .canary-scan
 *.egg-info
@@ -12,3 +14,8 @@ build
 .ruff_cache
 .agents
 .gemini
+_dev
+.env
+.env.*
+tests
+docs

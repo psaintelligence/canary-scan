@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from canary_scan.lib.models import FileRecord, Finding, make_info_finding
 from canary_scan.lib.runners import RunLogger, safe_subprocess
 
 STEGHIDE_EXTS = {".jpg", ".jpeg", ".bmp", ".wav", ".au"}
+DEFAULT_MAX_IMAGE_PIXELS = 89_478_485  # Pillow default decompression bomb guard
 
 
 def _process_stego_record(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> list[Finding]:
@@ -28,21 +30,26 @@ def run(
     crack_steg: str | None = None,
     workers: int = 4,
 ) -> list[Finding]:
+    from rich.console import Console
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
     findings: list[Finding] = []
-    image_records = [rec for rec in records if Bucket(rec.bucket) == Bucket.IMAGE]
+    stego_records = [
+        rec for rec in records if Bucket(rec.bucket) == Bucket.IMAGE or rec.extension.lower() in STEGHIDE_EXTS
+    ]
+    err_console = Console(stderr=True)
 
     with ProcessPoolExecutor(max_workers=workers) as executor:
-        futures = [executor.submit(_process_stego_record, rec, logger, crack_steg) for rec in image_records]
+        futures = [executor.submit(_process_stego_record, rec, logger, crack_steg) for rec in stego_records]
         with Progress(
             TextColumn("[progress.description]{task.description}"),
             BarColumn(),
             MofNCompleteColumn(),
             TimeRemainingColumn(),
             transient=True,
+            console=err_console,
         ) as progress:
-            task = progress.add_task("Auditing images / steganography...", total=len(image_records))
+            task = progress.add_task("Auditing images / steganography...", total=len(stego_records))
             for future in futures:
                 try:
                     findings.extend(future.result())
@@ -60,8 +67,9 @@ def scan_image(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> li
     ext = rec.extension.lower()
 
     if ext in STEGHIDE_EXTS:
-        result = safe_subprocess(["steghide", "info", rec.path], logger=logger, timeout=30)
-        if result.returncode == 0 or "embedded" in result.stderr.lower():
+        result = safe_subprocess(["steghide", "info", "-p", "", "--", rec.path], logger=logger, timeout=30)
+        combined = f"{result.stdout}\n{result.stderr}".lower()
+        if result.returncode == 0 and "embedded file" in combined:
             findings.append(
                 Finding.from_file_record(
                     rec,
@@ -69,19 +77,25 @@ def scan_image(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> li
                     "steg_carrier",
                     "steghide",
                     "steghide reports this file is a steganography carrier",
-                    result.stderr[:500] if result.stderr else result.stdout[:500],
+                    (result.stdout or result.stderr)[:500],
                     "steghide",
                     Severity.HIGH,
                     0.7,
                 )
             )
-            if crack_steg:
+        if crack_steg:
+            with tempfile.TemporaryDirectory(prefix="canary-scan-stegseek-") as tmpdir:
+                out_file = Path(tmpdir) / "stegseek.out"
                 crack_result = safe_subprocess(
-                    ["stegseek", rec.path, crack_steg],
+                    ["stegseek", "--", rec.path, crack_steg, str(out_file)],
                     logger=logger,
                     timeout=300,
+                    cwd=tmpdir,
                 )
-                if crack_result.returncode == 0 and crack_result.stdout:
+                crack_combined = f"{crack_result.stdout}\n{crack_result.stderr}"
+                if crack_result.returncode == 0 and (
+                    out_file.exists() or "found passphrase" in crack_combined.lower() or crack_result.stdout.strip()
+                ):
                     findings.append(
                         Finding.from_file_record(
                             rec,
@@ -89,7 +103,7 @@ def scan_image(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> li
                             "steg_payload",
                             "stegseek",
                             "stegseek cracked steghide payload (password found)",
-                            crack_result.stdout[:1000],
+                            crack_combined.strip()[:1000],
                             "stegseek",
                             Severity.CRITICAL,
                             0.95,
@@ -127,17 +141,22 @@ def scan_image(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> li
 
                 from PIL import Image
 
+                if Image.MAX_IMAGE_PIXELS is None:
+                    Image.MAX_IMAGE_PIXELS = DEFAULT_MAX_IMAGE_PIXELS
+
                 with Image.open(rec.path) as img_main, Image.open(io.BytesIO(thumb_bytes)) as img_thumb:
+                    if img_main.height == 0 or img_thumb.height == 0:
+                        return findings
                     ratio_main = img_main.width / img_main.height
                     ratio_thumb = img_thumb.width / img_thumb.height
                     ratio_mismatch = abs(ratio_main - ratio_thumb) > 0.15
 
-                    def get_ahash(img) -> str:
+                    def get_ahash(img: Image.Image) -> str:
                         small = img.resize((8, 8), Image.Resampling.LANCZOS).convert("L")
                         if hasattr(small, "get_flattened_data"):
-                            pixels = list(small.get_flattened_data())
+                            pixels = [int(p) for p in small.get_flattened_data()]  # type: ignore[arg-type]
                         else:
-                            pixels = list(small.getdata())
+                            pixels = [int(p) for p in small.getdata()]  # type: ignore[arg-type]
                         avg = sum(pixels) / 64
                         return "".join("1" if p > avg else "0" for p in pixels)
 
@@ -169,7 +188,10 @@ def scan_image(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> li
             import re
 
             from PIL import Image
-            from pyzbar import pyzbar
+            from pyzbar import pyzbar  # type: ignore[import-untyped]
+
+            if Image.MAX_IMAGE_PIXELS is None:
+                Image.MAX_IMAGE_PIXELS = DEFAULT_MAX_IMAGE_PIXELS
 
             URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
             FTP_RE = re.compile(r"ftp://[^\s\"'<>]+", re.IGNORECASE)

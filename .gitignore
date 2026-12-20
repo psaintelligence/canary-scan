@@ -33,4 +33,5 @@ tests/fixtures/*.tar.gz
 .venv/
 venv/
 docs/site/
+docs/.cache/
 docs/.venv/

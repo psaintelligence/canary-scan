@@ -1,0 +1,108 @@
+[project]
+site_name = "PSA Intelligence Canary Scan"
+site_url = "https://psaintelligence.github.io/canary-scan/"
+site_author = "PSA Intelligence Pte Ltd"
+site_description = "Scan document data-sources for canaries, trackers, web beacons, and fingerprints"
+repo_url = "https://github.com/psaintelligence/canary-scan"
+repo_name = "psaintelligence/canary-scan"
+copyright = "Copyright &copy; 2026 PSA Intelligence Pte Ltd"
+docs_dir = "docs"
+extra_css = ["assets/css/extra.css"]
+extra_javascript = ["assets/js/extra.js"]
+
+nav = [
+    { "Canary Scan" = [
+        { "Home" = "index.md" },
+        { "Install" = "install.md" },
+        { "Workflow" = "workflow.md" },
+        { "File Types" = "file-types.md" },
+        { "Commands" = [
+            { "scan" = "command/scan.md" },
+            { "stage" = "command/stage.md" },
+            { "report" = "command/report.md" },
+            { "deps" = "command/deps.md" },
+        ] },
+        { "Other" = [
+            "project.md",
+            "license.md",
+        ] },
+    ] },
+    { "GitHub" = "https://github.com/psaintelligence" },
+    { "PSA Intelligence" = "https://www.psaintelligence.com" },
+]
+
+[project.theme]
+variant = "classic"
+language = "en"
+logo = "assets/img/canary-scan-logo.png"
+favicon = "assets/img/canary-scan-icon-128x128.png"
+features = [
+    "navigation.expand",
+    "navigation.top",
+    "navigation.tabs",
+    "navigation.tabs.sticky",
+    "search.highlight",
+]
+
+[project.theme.font]
+text = "Roboto"
+code = "Roboto Mono"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "amber"
+accent = "amber"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/psaintelligence/canary-scan"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/python"
+link = "https://pypi.org/project/canary-scan/"
+
+[project.markdown_extensions.abbr]
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.def_list]
+[project.markdown_extensions.footnotes]
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.meta]
+
+[project.markdown_extensions.toc]
+permalink = true
+
+[project.markdown_extensions."pymdownx.inlinehilite"]
+[project.markdown_extensions."pymdownx.snippets"]
+[project.markdown_extensions."pymdownx.caret"]
+[project.markdown_extensions."pymdownx.details"]
+[project.markdown_extensions."pymdownx.keys"]
+[project.markdown_extensions."pymdownx.mark"]
+[project.markdown_extensions."pymdownx.smartsymbols"]
+[project.markdown_extensions."pymdownx.tilde"]
+
+[project.markdown_extensions."pymdownx.arithmatex"]
+generic = true
+
+[project.markdown_extensions."pymdownx.betterem"]
+smart_enable = "all"
+
+[project.markdown_extensions."pymdownx.highlight"]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+
+[project.markdown_extensions."pymdownx.emoji"]
+emoji_index = "zensical.extensions.emoji.twemoji"
+emoji_generator = "zensical.extensions.emoji.to_svg"
+
+[project.markdown_extensions."pymdownx.superfences"]
+custom_fences = [
+    { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+
+[project.markdown_extensions."pymdownx.tabbed"]
+alternate_style = true
+
+[project.markdown_extensions."pymdownx.tasklist"]
+custom_checkbox = true

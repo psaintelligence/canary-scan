@@ -10,7 +10,7 @@ readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 authors = [
-    { name = "canary-scan contributors" },
+    { name = "Nicholas de Jong", email = "ndejong@psaintelligence.com" },
 ]
 keywords = ["security", "canary", "canarytoken", "tracker", "forensics", "document", "opsec", "watermark", "steganography"]
 classifiers = [
@@ -29,13 +29,10 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "typer[all]>=0.12",
+    "typer>=0.12",
     "rich>=13.0",
-    "pyyaml>=6.0",
     "defusedxml>=0.7",
     "extract_msg>=0.48",
-    "pyonenote>=0.0.2",
-    "peepdf-3",
     "liblnk-python",
     "oletools>=0.60",
 ]
@@ -51,12 +48,13 @@ imaging = [
     "pyzbar>=0.1.9",
 ]
 test = [
+    "basedpyright>=1.20.0",
     "pytest>=8.0",
     "reportlab>=4.0",
     "python-docx>=1.1",
     "openpyxl>=3.1",
     "python-pptx>=0.6",
-    "ruff>=0.3.0",
+    "ruff>=0.8.0",
 ]
 
 [project.scripts]
@@ -80,7 +78,7 @@ path = "src/canary_scan/__init__.py"
 exclude-newer = "14 days ago"
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py310"
 line-length = 120
 exclude = ["src/canary_scan/bundled/*"]
 
@@ -90,6 +88,12 @@ ignore = ["E501", "B008", "E701", "UP042", "RUF002", "RUF059", "SIM102", "SIM115
 
 [tool.ruff.lint.isort]
 known-first-party = ["canary_scan"]
+
+[tool.basedpyright]
+pythonVersion = "3.10"
+typeCheckingMode = "standard"
+include = ["src/canary_scan", "tests"]
+exclude = ["src/canary_scan/bundled", "**/__pycache__", "venv", ".venv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

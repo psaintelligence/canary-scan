@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from canary_scan.lib.config import Severity
+from canary_scan.lib.config import METADATA_CACHE_FILE, Severity
 from canary_scan.lib.io import write_jsonl
 from canary_scan.lib.models import FileRecord, Finding, make_info_finding
 from canary_scan.lib.runners import RunLogger, safe_subprocess
@@ -205,13 +208,14 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
                     )
 
         for key, value in fields.items():
-            if key in PII_FIELDS:
+            base_key = key.split(":", 1)[-1]
+            if base_key in PII_FIELDS:
                 findings.append(
                     Finding.from_file_record(
                         rec,
                         stage="metadata",
                         category="metadata_pii",
-                        subcategory=key.lower(),
+                        subcategory=base_key.lower(),
                         finding=f"Metadata field {key} contains potential PII",
                         evidence=str(value)[:500],
                         tool="exiftool",
@@ -219,13 +223,13 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
                         confidence=0.6,
                     )
                 )
-            if key in SUSPICIOUS_FIELDS:
+            if base_key in SUSPICIOUS_FIELDS:
                 findings.append(
                     Finding.from_file_record(
                         rec,
                         stage="metadata",
                         category="metadata_unique",
-                        subcategory=key.lower(),
+                        subcategory=base_key.lower(),
                         finding=f"Metadata field {key} may contain a per-recipient unique identifier",
                         evidence=str(value)[:500],
                         tool="exiftool",
@@ -235,13 +239,13 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
                 )
             val_str = str(value).lower()
             if "http://" in val_str or "https://" in val_str:
-                if key in URL_PATTERN_FIELDS:
+                if base_key in URL_PATTERN_FIELDS:
                     findings.append(
                         Finding.from_file_record(
                             rec,
                             stage="metadata",
                             category="active_url",
-                            subcategory=key.lower(),
+                            subcategory=base_key.lower(),
                             finding=f"Metadata field {key} contains a URL",
                             evidence=str(value)[:500],
                             tool="exiftool",
@@ -255,16 +259,35 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
         return rec.path, None, [make_info_finding(rec, "metadata", f"metadata stage error: {e}")]
 
 
+def _save_metadata_cache(metadata_map: dict[str, dict], outdir: Path) -> None:
+    outdir.mkdir(parents=True, exist_ok=True)
+    cache_path = outdir / METADATA_CACHE_FILE
+    fd, tmp_name = tempfile.mkstemp(dir=outdir, prefix=".canary-scan-meta-", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(metadata_map, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, cache_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink()
+        raise
+
+
 def run(
     records: list[FileRecord],
     outdir: Path,
     logger: RunLogger,
     workers: int = 4,
 ) -> tuple[dict[str, dict], list[Finding]]:
+    from rich.console import Console
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
     findings: list[Finding] = []
     metadata_map: dict[str, dict] = {}
+    err_console = Console(stderr=True)
 
     with ProcessPoolExecutor(max_workers=workers) as executor:
         futures = [executor.submit(_process_record, rec, logger) for rec in records]
@@ -274,6 +297,7 @@ def run(
             MofNCompleteColumn(),
             TimeRemainingColumn(),
             transient=True,
+            console=err_console,
         ) as progress:
             task = progress.add_task("Extracting metadata...", total=len(records))
             for future in futures:
@@ -287,5 +311,6 @@ def run(
                 progress.advance(task)
 
     write_jsonl(findings, outdir / "canary-scan-metadata.json")
+    _save_metadata_cache(metadata_map, outdir)
     logger.log(f"Stage metadata: extracted metadata for {len(metadata_map)} files, {len(findings)} findings")
     return metadata_map, findings

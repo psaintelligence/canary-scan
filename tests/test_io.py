@@ -2,6 +2,7 @@
 
 import json
 
+from canary_scan.lib.config import Bucket
 from canary_scan.lib.io import read_jsonl, write_csv, write_jsonl, write_sarif, write_stdout
 from canary_scan.lib.models import Finding
 
@@ -11,7 +12,7 @@ def make_finding():
         file="/mnt/datasource/test.pdf",
         sha256="abc123",
         file_type=".pdf",
-        bucket="pdf",
+        bucket=Bucket.PDF,
         stage="remote-refs",
         category="active_url",
         subcategory="uri_action",
@@ -70,3 +71,43 @@ def test_write_stdout(capsys):
     assert len(lines) == 1
     d = json.loads(lines[0])
     assert d["category"] == "active_url"
+
+
+def test_write_csv_neutralizes_formula_injection(tmp_path):
+    import csv
+
+    path = tmp_path / "formulas.csv"
+    dangerous_values = [
+        '=HYPERLINK("https://evil.example/a","click")',
+        "+cmd|' /C calc'!A0",
+        "-2+3+cmd|' /C calc'!A0",
+        "@SUM(1+1)*cmd|' /C calc'!A0",
+        "\t=1+1",
+        "\r=1+1",
+    ]
+    findings = [
+        Finding(
+            file=f"/data/file{i}.csv",
+            sha256="abc",
+            file_type=".csv",
+            bucket=Bucket.CSV,
+            stage="remote-refs",
+            category="formula_injection",
+            subcategory="csv_formula",
+            finding=val,
+            evidence=val,
+            tool="canary-scan",
+            severity="high",
+            confidence=0.9,
+        )
+        for i, val in enumerate(dangerous_values)
+    ]
+    count = write_csv(findings, path)
+    assert count == len(dangerous_values)
+
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == len(dangerous_values)
+    for row, orig in zip(rows, dangerous_values, strict=True):
+        assert row["evidence"] == f"'{orig}"
+        assert row["finding"] == f"'{orig}"

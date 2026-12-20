@@ -20,14 +20,14 @@ When you receive a large document dump from an external party — a leak, legal 
 The recommended way to run `canary-scan` is via Docker, as the image bundles all required system utilities and dependencies:
 
 ```bash
-# Run the scan using the GitHub Container Registry image
-docker run --rm \
+# Run the scan using the GitHub Container Registry image (network-isolated)
+docker run --rm --network=none \
   -v /mnt/datasource:/data:ro \
   -v $(pwd)/canary-scan-out:/output \
   ghcr.io/psaintelligence/canary-scan:latest scan /data -o /output
 
-# Review findings
-jq '.[] | select(.severity=="critical")' canary-scan-out/canary-scan-report.json
+# Review findings (JSONL — one JSON object per line)
+jq 'select(.severity=="critical")' canary-scan-out/canary-scan-report.json
 ```
 
 ---
@@ -41,8 +41,8 @@ If you prefer to run `canary-scan` directly on your host machine:
 pipx install canary-scan
 
 # 2. Install required system dependencies (Ubuntu 24.04 example)
-sudo apt install libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
-    ripgrep unzip p7zip-full
+sudo apt install file libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
+    p7zip-full
 
 # 3. Run the scan
 canary-scan scan /mnt/datasource

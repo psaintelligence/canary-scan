@@ -13,13 +13,13 @@ Pin provenance is recorded in `canary_scan/bundled/VERSIONS.txt`.
 
 | Script | Version | Source | Commit SHA | Fetch date |
 |---|---|---|---|---|
-| pdfid.py | (see VERSIONS.txt) | https://github.com/Didier-Stevens/Beta | (see VERSIONS.txt) | (see VERSIONS.txt) |
-| pdf-parser.py | (see VERSIONS.txt) | https://github.com/Didier-Stevens/Beta | (see VERSIONS.txt) | (see VERSIONS.txt) |
-| rtfdump.py | (see VERSIONS.txt) | https://github.com/Didier-Stevens/Beta | (see VERSIONS.txt) | (see VERSIONS.txt) |
+| pdfid.py | (see VERSIONS.txt) | https://github.com/DidierStevens/DidierStevensSuite | (see VERSIONS.txt) | (see VERSIONS.txt) |
+| pdf-parser.py | (see VERSIONS.txt) | https://github.com/DidierStevens/DidierStevensSuite | (see VERSIONS.txt) | (see VERSIONS.txt) |
+| rtfdump.py | (see VERSIONS.txt) | https://github.com/DidierStevens/DidierStevensSuite | (see VERSIONS.txt) | (see VERSIONS.txt) |
 
 ### Upstream License
 
-Source: https://github.com/Didier-Stevens/Beta/blob/master/LICENSE
+Source: https://github.com/DidierStevens/DidierStevensSuite
 
 ```
 Copyright (c) 2024 Didier Stevens
@@ -60,7 +60,7 @@ bash src/canary_scan/bundled/fetch.sh
 
 ### How the Fetch Script Works
 The `fetch.sh` script handles the following tasks to maintain our local copies of these third-party scripts:
-1. **Upstream Cloning**: Clones the latest upstream Beta suite repository into a temporary directory.
+1. **Pinned Upstream Fetch**: Fetches the exact `PINNED_COMMIT` SHA from `DidierStevens/DidierStevensSuite` into a temporary directory and verifies the resolved commit matches the pin.
 2. **File Mapping & Renaming**: Extracts the required scripts and renames any files with hyphens (e.g., `pdf-parser.py`) to underscores (e.g., `pdf_parser.py`) so they are valid Python module names for local import.
 3. **Metadata Headers**: Prepends a provenance header to each file, recording the source URL, exact Git commit hash, version, fetch date, and a pointer to this `README.md` file for licensing info.
 4. **VERSIONS.txt Generation**: Automatically regenerates the `VERSIONS.txt` file in this directory to serve as the single source of truth for the currently pinned hashes.

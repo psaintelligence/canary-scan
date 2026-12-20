@@ -20,14 +20,14 @@ When you receive a large document dump from an external party — a leak, legal 
 The primary and recommended way to run `canary-scan` is using Docker, which comes pre-bundled with all system dependencies and utilities:
 
 ```bash
-# Run the scan using the GitHub Container Registry image
-docker run --rm \
+# Run the scan using the GitHub Container Registry image (network-isolated)
+docker run --rm --network=none \
   -v /mnt/datasource:/data:ro \
   -v $(pwd)/canary-scan-out:/output \
   ghcr.io/psaintelligence/canary-scan:latest scan /data -o /output
 
-# Review findings
-jq '.[] | select(.severity=="critical")' canary-scan-out/canary-scan-report.json
+# Review findings (JSONL — one JSON object per line)
+jq 'select(.severity=="critical")' canary-scan-out/canary-scan-report.json
 ```
 
 Run `canary-scan --guide` inside the container/local shell for a concise cheat sheet, or see the [Workflow guide](workflow.md) for a full walkthrough.

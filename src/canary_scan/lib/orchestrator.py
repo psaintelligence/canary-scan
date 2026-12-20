@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import time
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from rich.console import Console
 
 from canary_scan.lib.config import (
     LOG_FILE,
+    METADATA_CACHE_FILE,
     STAGE_ARTEFACTS,
     STAGE_DESCRIPTIONS,
     STAGE_NAMES,
@@ -20,7 +22,7 @@ from canary_scan.lib.models import FileRecord
 from canary_scan.lib.runners import RunLogger
 from canary_scan.lib.state import StateManager
 
-console = Console()
+console = Console(stderr=True)
 
 
 class PipelineContext:
@@ -105,6 +107,17 @@ def _load_inventory(outdir: Path, logger: RunLogger | None = None) -> list[FileR
 
 
 def _load_metadata(outdir: Path, logger: RunLogger | None = None) -> dict[str, dict]:
+    cache_path = outdir / METADATA_CACHE_FILE
+    if cache_path.exists():
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError) as e:
+            if logger:
+                logger.log(f"orchestrator: failed to load metadata cache {cache_path}: {e}")
+
     path = outdir / STAGE_ARTEFACTS["metadata"]
     if not path.exists():
         return {}
@@ -126,7 +139,7 @@ class InventoryStage(Stage):
         from canary_scan.scanners.inventory import run as run_inventory
 
         records, _ = run_inventory(
-            ctx.datasource,
+            str(ctx.datasource),
             ctx.outdir,
             ctx.logger,
             ctx.args.get("enable_specialized", False),
@@ -166,6 +179,7 @@ class RemoteRefsStage(Stage):
             ctx.workers,
             ctx.args.get("max_archive_depth", 3),
             ctx.args.get("enable_specialized", False),
+            keep_tmp=ctx.args.get("keep_tmp", False),
         )
 
 

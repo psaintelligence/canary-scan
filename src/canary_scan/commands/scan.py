@@ -21,7 +21,7 @@ from canary_scan.lib.orchestrator import run_pipeline
 from canary_scan.lib.safety import check_readonly_mount
 from canary_scan.lib.state import StateManager
 
-console = Console()
+console = Console(stderr=True)
 
 
 def scan(

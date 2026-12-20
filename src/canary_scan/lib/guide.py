@@ -15,7 +15,7 @@ canary-scan — Canary & Tracker Detection Workflow
    Output is written to `.canary-scan` path by default.
 
 3. REVIEW THE REPORT
-   jq '.[] | select(.severity=="critical")' .canary-scan/canary-scan-report.json
+   jq 'select(.severity=="critical")' .canary-scan/canary-scan-report.json
    Severity scale: critical > high > medium > low > info
     - critical: active phone-home URL or JS that fires on open
     - high:     embedded OLE/JS objects, steg payload found
@@ -50,7 +50,7 @@ PIPELINE STAGES
 
 * Embedded Objects
   Extracts nested binaries, raster images, and hidden OLE/ActiveX elements
-  using tools like pdfimages, rtfobj, and unzip.
+  using tools like pdfimages, rtfobj, oleobj, and Python zipfile.
 
 * Steganography
   Scans images for steganographic carriers (using steghide) and runs opt-in
@@ -58,7 +58,7 @@ PIPELINE STAGES
 
 * Uniqueness & Fingerprints
   Clusters near-duplicate documents and compares their internal structure/pixels
-  (via qpdf, unzip-diff, compare) to identify per-recipient canary values.
+  (via qpdf, mutool, compare) to identify per-recipient canary values.
 
 * Final Report
   Merges and deduplicates findings from all stages, filters by severity,
@@ -68,13 +68,13 @@ Recommendations
 
 * READ-ONLY MOUNT
   To protect source integrity and prevent accidental mutation, it is
-  recommended to mount the data-source as read-only. See the README.md
-  "Read-Only mount" section.
+  recommended to mount the data-source as read-only. See the Workflow guide:
+  https://psaintelligence.github.io/canary-scan/workflow/
 
 * AIR-GAP INSTALL
   For air-gapped analysis environments, download pip packages and system
-  dependencies on a networked host, then transfer via USB. See the README.md
-  "Air-gap install" section.
+  dependencies on a networked host, then transfer via USB. See the Install guide:
+  https://psaintelligence.github.io/canary-scan/install/#air-gap-install
 """
 
 

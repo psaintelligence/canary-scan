@@ -7,36 +7,52 @@ on:
     branches: ["main"]
   workflow_call:
 
+permissions: {}
+
+concurrency:
+  group: project-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   project-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
+    env:
+      UV_PROJECT_ENVIRONMENT: /home/runner/.local/venvs/canary-scan
+      UV_CACHE_DIR: /tmp/.uv-cache-canary-scan
+      UV_LINK_MODE: copy
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
+          cache-dependency-glob: uv.lock
 
       - name: Install system dependencies
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             libimage-exiftool-perl \
             qpdf \
             poppler-utils \
             mupdf-tools \
-            ripgrep \
-            unzip \
             p7zip-full \
             file \
             imagemagick \
@@ -44,37 +60,23 @@ jobs:
             pngcheck \
             libzbar0
 
-      - name: Sync dependencies
-        run: |
-          UV_PROJECT_ENVIRONMENT=${HOME}/.local/venvs/canary-scan \
-          UV_CACHE_DIR=/tmp/.uv-cache-canary-scan \
-          UV_LINK_MODE=copy \
-          uv sync --extra test
+      - name: Sync locked dependencies
+        run: uv sync --locked --extra test
 
       - name: Generate test fixtures
-        run: |
-          UV_PROJECT_ENVIRONMENT=${HOME}/.local/venvs/canary-scan \
-          UV_CACHE_DIR=/tmp/.uv-cache-canary-scan \
-          UV_LINK_MODE=copy \
-          uv run python tests/generate_fixtures.py tests/fixtures
+        run: uv run --extra test python tests/generate_fixtures.py tests/fixtures
 
-      - name: Lint
+      - name: Lint and format check
         run: |
-          UV_PROJECT_ENVIRONMENT=${HOME}/.local/venvs/canary-scan \
-          UV_CACHE_DIR=/tmp/.uv-cache-canary-scan \
-          UV_LINK_MODE=copy \
-          uv run ruff check src/canary_scan/ tests/
+          set -euo pipefail
+          uv run --extra test ruff check src/canary_scan/ tests/
+          uv run --extra test ruff format --check src/canary_scan/ tests/
+
+      - name: Typecheck
+        run: uv run --extra test basedpyright
 
       - name: Run tests
-        run: |
-          UV_PROJECT_ENVIRONMENT=${HOME}/.local/venvs/canary-scan \
-          UV_CACHE_DIR=/tmp/.uv-cache-canary-scan \
-          UV_LINK_MODE=copy \
-          uv run pytest tests/ -v
+        run: uv run --extra test pytest tests/ -v
 
       - name: Verify CLI
-        run: |
-          UV_PROJECT_ENVIRONMENT=${HOME}/.local/venvs/canary-scan \
-          UV_CACHE_DIR=/tmp/.uv-cache-canary-scan \
-          UV_LINK_MODE=copy \
-          uv run canary-scan --version
+        run: uv run --extra test canary-scan --version

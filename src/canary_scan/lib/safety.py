@@ -19,7 +19,7 @@ err_console = Console(stderr=True)
 def check_readonly_mount(path: str) -> None:
     try:
         result = subprocess.run(
-            ["findmnt", "-no", "OPTIONS", path],
+            ["findmnt", "-no", "OPTIONS", "-T", path],
             capture_output=True,
             text=True,
             check=False,

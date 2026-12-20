@@ -13,6 +13,7 @@ SCHEMA_VERSION = "1.0"
 LOCK_FILE = "canary-scan.lock"
 LOG_FILE = "canary-scan.log"
 STATE_FILE = "canary-scan-state.json"
+METADATA_CACHE_FILE = "canary-scan-metadata-cache.json"
 
 STAGE_NAMES = ["inventory", "metadata", "remote-refs", "embedded", "stego", "uniqueness", "report"]
 STAGE_ARTEFACTS = {
@@ -188,25 +189,21 @@ CANARYTOKEN_PATH_PATTERNS: tuple[str, ...] = (
 DEPS: dict[str, tuple[str, str, str, str]] = {
     "exiftool": ("required", "[apt|rpm|apk] libimage-exiftool-perl", "exiftool", "Metadata extraction and analysis"),
     "qpdf": ("required", "[apt|rpm|apk] qpdf", "qpdf", "PDF structure analysis and linearization checks"),
-    "pdftotext": ("required", "[apt|rpm|apk] poppler-utils", "pdftotext", "Extract text content from PDF"),
     "pdfimages": ("required", "[apt|rpm|apk] poppler-utils", "pdfimages", "Extract raster images from PDF"),
-    "pdftohtml": ("required", "[apt|rpm|apk] poppler-utils", "pdftohtml", "Convert PDF pages to HTML"),
     "mutool": ("required", "[apt|rpm|apk] mupdf-tools", "mutool", "PDF and XPS document rendering and inspection"),
     "olevba": ("required", "[pip] oletools", "olevba", "VBA macro code extraction"),
     "oleobj": ("required", "[pip] oletools", "oleobj", "Embedded OLE object extraction"),
     "rtfobj": ("required", "[pip] oletools", "rtfobj", "Embedded RTF object extraction"),
-    "rg": ("required", "[apt|rpm|apk] ripgrep", "rg", "Fast regex-based text search"),
-    "unzip": ("required", "[apt|rpm|apk] unzip", "unzip", "Unpack ZIP-compressed archives"),
     "7z": ("required", "[apt|rpm|apk] p7zip-full", "7z", "Unpack 7z and other archive formats"),
     "unrar": ("optional", "[apt|rpm|apk] unrar", "unrar", "Unpack RAR-compressed archives"),
     "compare": ("optional", "[apt|rpm|apk] imagemagick", "compare", "Image pixel comparison and diffing"),
     "steghide": ("optional", "[apt|rpm] steghide", "steghide", "Steganographic analysis for JPEG/BMP images"),
     "stegseek": ("optional", "[apt] stegseek", "stegseek", "Fast brute-force steganography passphrase cracker"),
-    "peepdf": ("optional", "[pip] peepdf", "peepdf", "Deep interactive PDF file analysis"),
+    "peepdf": ("optional", "[pip] peepdf-3", "peepdf", "Deep interactive PDF file analysis"),
     "pngcheck": ("optional", "[apt|rpm] pngcheck", "pngcheck", "PNG file structure validation and integrity check"),
     "jq": ("optional", "[apt|rpm|apk] jq", "jq", "JSON command line processor"),
     "extract_msg": ("optional", "[pip] extract_msg", "extract_msg", "Parse Outlook .msg email files"),
-    "python-liblnk": ("optional", "[pip] python-liblnk", "python-liblnk", "Parse Windows shortcut (.lnk) files"),
+    "liblnk-python": ("optional", "[pip] liblnk-python", "liblnk-python", "Parse Windows shortcut (.lnk) files"),
     "pdfid": ("bundled", "[bundled] pdfid.py", "pdfid.py", "Scan PDF files for active elements and keywords"),
     "pdf-parser": (
         "bundled",

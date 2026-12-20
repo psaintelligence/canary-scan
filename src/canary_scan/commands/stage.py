@@ -37,6 +37,8 @@ def stage(
     min_cluster_size: int = typer.Option(DEFAULT_MIN_CLUSTER_SIZE, "--min-cluster-size"),
     max_archive_depth: int = typer.Option(DEFAULT_MAX_ARCHIVE_DEPTH, "--max-archive-depth"),
     enable_specialized: bool = typer.Option(False, "--enable-specialized"),
+    allowlist: Path | None = typer.Option(None, "--allowlist", help="Path to JSON or text allowlist rules."),
+    denylist: Path | None = typer.Option(None, "--denylist", help="Path to JSON or text denylist rules."),
     verbose: bool = typer.Option(False, "--verbose/--quiet"),
 ) -> None:
     """
@@ -68,5 +70,7 @@ def stage(
         min_cluster_size=min_cluster_size,
         max_archive_depth=max_archive_depth,
         enable_specialized=enable_specialized,
+        allowlist=allowlist,
+        denylist=denylist,
         verbose=verbose,
     )

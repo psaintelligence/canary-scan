@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
+import sys
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlparse
 
 from canary_scan.lib.config import Severity
 from canary_scan.lib.models import Finding
+
+logger = logging.getLogger(__name__)
 
 # Domains that are common schema/namespace authorities and very unlikely to host
 # canary callbacks. Note: hosting providers (github.com, google.com, etc.) are
@@ -31,17 +35,20 @@ SEVERITY_SORT_KEY = {s: i for i, s in enumerate(SEVERITY_RANK_ORDER)}
 
 def _get_domain(url: str) -> str:
     try:
-        # Strip protocols not handled cleanly by urlparse
-        clean_url = url
-        if url.lower().startswith("ftp://"):
-            clean_url = url[6:]
-        elif url.startswith("\\\\"):
-            clean_url = url[2:].replace("\\", "/")
+        clean_url = url.strip()
+        if not clean_url:
+            return ""
+        if clean_url.startswith("\\\\"):
+            # Convert UNC path \\server\share\... to //server/share/... for urlparse
+            clean_url = "//" + clean_url[2:].replace("\\", "/")
+        elif "://" not in clean_url and not clean_url.startswith("//"):
+            clean_url = "//" + clean_url
         parsed = urlparse(clean_url)
-        netloc = parsed.netloc or parsed.path
-        return netloc.split(":")[0].lower()
-    except Exception:
-        return url.lower()
+        if parsed.hostname:
+            return parsed.hostname.lower()
+        return ""
+    except ValueError:
+        return ""
 
 
 def _domain_match(domain: str, patterns: set[str]) -> bool:
@@ -73,7 +80,13 @@ class FilterEngine:
         self._load_rules(denylist_path, is_allow=False)
 
     def _load_rules(self, path: Path | None, is_allow: bool) -> None:
-        if not path or not path.exists():
+        if path is None:
+            return
+        rule_kind = "allowlist" if is_allow else "denylist"
+        if not path.exists():
+            msg = f"WARNING: {rule_kind} file not found: {path}"
+            logger.warning(msg)
+            sys.stderr.write(f"{msg}\n")
             return
         try:
             if path.suffix == ".json":
@@ -100,6 +113,10 @@ class FilterEngine:
                         self.allowlist_domains.update(data)
                     else:
                         self.denylist_domains.update(data)
+                else:
+                    msg = f"WARNING: unsupported JSON structure in {rule_kind} file {path}: expected object or array"
+                    logger.warning(msg)
+                    sys.stderr.write(f"{msg}\n")
             else:
                 with open(path, encoding="utf-8") as f:
                     for line in f:
@@ -109,8 +126,10 @@ class FilterEngine:
                                 self.allowlist_domains.add(line)
                             else:
                                 self.denylist_domains.add(line)
-        except Exception:
-            pass
+        except Exception as e:
+            msg = f"WARNING: failed to load {rule_kind} file {path}: {e}"
+            logger.warning(msg)
+            sys.stderr.write(f"{msg}\n")
 
     def evaluate(self, findings: list[Finding]) -> list[Finding]:
         # Count unique files per domain to assess uniqueness
@@ -151,6 +170,10 @@ class FilterEngine:
                     domain = _get_domain(f.evidence)
                     if _domain_match(domain, self.denylist_domains):
                         is_denied = True
+            elif f.category.startswith("metadata_") and f.subcategory in self.denylist_metadata:
+                denied_vals = self.denylist_metadata[f.subcategory]
+                if any(val in f.evidence for val in denied_vals):
+                    is_denied = True
 
             if is_denied:
                 f.severity = Severity.CRITICAL.value

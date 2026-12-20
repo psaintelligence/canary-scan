@@ -134,7 +134,7 @@ def test_nested_zip(fixtures_dir, tmp_path):
     logger.open()
 
     rec = make_rec(fixtures_dir / "nested.zip", Bucket.ARCHIVE)
-    findings = route(rec, Bucket.ARCHIVE, logger, 3, False, 0)
+    findings = route(rec, Bucket.ARCHIVE, logger, 3, False, 0, extract_root=outdir / "canary-scan-extract")
 
     nested_urls = [f for f in findings if f.category == "active_url"]
     assert len(nested_urls) > 0
@@ -171,21 +171,14 @@ def test_zip_slip_protection(tmp_path):
 
     from canary_scan.scanners.remote_refs import _safe_tar_members, _safe_zip_members
 
-    # Mock ZipInfo
+    # Real ZipInfo objects
     zip_mock = MagicMock(spec=zipfile.ZipFile)
-
-    # Safe member
-    m1 = MagicMock(spec=zipfile.ZipInfo)
-    m1.filename = "safe.txt"
-
-    # Unsafe member
-    m2 = MagicMock(spec=zipfile.ZipInfo)
-    m2.filename = "../unsafe.txt"
-
-    # Another unsafe member
-    m3 = MagicMock(spec=zipfile.ZipInfo)
-    m3.filename = "sub/../../unsafe.txt"
-
+    m1 = zipfile.ZipInfo("safe.txt")
+    m1.file_size = 10
+    m2 = zipfile.ZipInfo("../unsafe.txt")
+    m2.file_size = 10
+    m3 = zipfile.ZipInfo("sub/../../unsafe.txt")
+    m3.file_size = 10
     zip_mock.infolist.return_value = [m1, m2, m3]
 
     dest = tmp_path / "dest"
@@ -195,12 +188,14 @@ def test_zip_slip_protection(tmp_path):
     assert len(safe) == 1
     assert safe[0].filename == "safe.txt"
 
-    # Tar mock
+    # Real TarInfo objects
     tar_mock = MagicMock(spec=tarfile.TarFile)
-    t1 = MagicMock(spec=tarfile.TarInfo)
-    t1.name = "safe.txt"
-    t2 = MagicMock(spec=tarfile.TarInfo)
-    t2.name = "../unsafe.txt"
+    t1 = tarfile.TarInfo("safe.txt")
+    t1.type = tarfile.REGTYPE
+    t1.size = 10
+    t2 = tarfile.TarInfo("../unsafe.txt")
+    t2.type = tarfile.REGTYPE
+    t2.size = 10
 
     tar_mock.getmembers.return_value = [t1, t2]
     safe_tar = _safe_tar_members(tar_mock, dest)

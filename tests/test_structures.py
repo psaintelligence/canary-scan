@@ -24,7 +24,7 @@ def test_file_record_coercion_and_validation():
         size=10,
         mtime="2026",
         mime="application/pdf",
-        bucket="pdf",  # string type
+        bucket="pdf",  # type: ignore[arg-type]  # string type coerced in __post_init__
     )
     assert rec.bucket == Bucket.PDF
 

@@ -6,12 +6,18 @@ DEST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Didier Stevens Suite repository — source of pdfid.py, pdf-parser.py, rtfdump.py
 # https://github.com/DidierStevens/DidierStevensSuite
+# Pinned commit SHA for reproducible, auditable vendoring. Update PINNED_COMMIT
+# deliberately after reviewing upstream diffs (and observe the 14-day age policy).
 BETA_REPO="https://github.com/DidierStevens/DidierStevensSuite.git"
+PINNED_COMMIT="509683b305a669b5a950b48ba65e7d9a5ee194b0"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-echo "Cloning Didier Stevens Suite..."
-git clone --depth 1 "${BETA_REPO}" "${TMP_DIR}/beta"
+echo "Fetching Didier Stevens Suite at pinned commit ${PINNED_COMMIT}..."
+mkdir -p "${TMP_DIR}/beta"
+git -C "${TMP_DIR}/beta" init -q
+git -C "${TMP_DIR}/beta" fetch --depth 1 "${BETA_REPO}" "${PINNED_COMMIT}"
+git -C "${TMP_DIR}/beta" checkout -q --detach FETCH_HEAD
 
 # Scripts to fetch: source filename → bundled filename (hyphens → underscores for valid module names)
 declare -A SCRIPT_MAP=(
@@ -19,7 +25,11 @@ declare -A SCRIPT_MAP=(
     ["pdf-parser.py"]="pdf_parser.py"
     ["rtfdump.py"]="rtfdump.py"
 )
-COMMIT="$(cd "${TMP_DIR}/beta" && git rev-parse HEAD)"
+COMMIT="$(git -C "${TMP_DIR}/beta" rev-parse HEAD)"
+if [[ "${COMMIT}" != "${PINNED_COMMIT}" ]]; then
+    echo "ERROR: fetched commit ${COMMIT} does not match pinned commit ${PINNED_COMMIT}" >&2
+    exit 1
+fi
 DATE="$(date -u +%Y-%m-%d)"
 
 for src_name in "${!SCRIPT_MAP[@]}"; do

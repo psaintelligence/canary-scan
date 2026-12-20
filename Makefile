@@ -1,4 +1,4 @@
-.PHONY: help setup vendor sync sync-frozen test test-verbose lint format lint-fix run fixtures clean bump-patch bump-minor docs-sync docs-build docs-serve
+.PHONY: help setup vendor sync sync-frozen test test-verbose lint format lint-fix typecheck run deps scan stage report fixtures clean bump-patch bump-minor docs-sync docs-build docs-serve
 
 .DEFAULT_GOAL := help
 
@@ -14,15 +14,16 @@ ARGS ?=
 # Show help menu of available commands
 help:
 	@echo "Available commands:"
-	@echo "  make setup        - One-time dev setup: create venv, vendor assets, sync deps"
-	@echo "  make vendor       - Fetch vendored third-party scripts (Didier Stevens suite)"
+	@echo "  make setup        - One-time dev setup: create isolated venv and sync deps"
+	@echo "  make vendor       - Fetch vendored third-party scripts (pinned Didier Stevens commit)"
 	@echo "  make sync         - Sync Python dependencies"
 	@echo "  make sync-frozen  - Re-sync dependencies from frozen lockfile"
 	@echo "  make test         - Run tests (ARGS=\"<pytest args>\" to filter)"
 	@echo "  make test-verbose - Run tests with verbose output"
-	@echo "  make lint         - Run linting checks (ruff) (ARGS=\"<ruff args>\")"
+	@echo "  make lint         - Run linting and format checks (ruff) (ARGS=\"<ruff args>\")"
 	@echo "  make format       - Format code (ruff)"
 	@echo "  make lint-fix     - Auto-fix lint issues and format"
+	@echo "  make typecheck    - Run type checking (basedpyright)"
 	@echo "  make run          - Run canary-scan CLI (RUN_ARGS=\"<cli args>\"; default --guide)"
 	@echo "  make deps         - canary-scan deps  (ARGS=\"<args>\" to pass flags)"
 	@echo "  make scan         - canary-scan scan  (ARGS=\"<args>\" to pass flags)"
@@ -36,11 +37,11 @@ help:
 	@echo "  make docs-build   - Build documentation site"
 	@echo "  make docs-serve   - Serve documentation locally"
 
-# One-time dev setup: create venv, vendor assets, sync dependencies
+# One-time dev setup: create isolated venv and sync dependencies
+# Note: vendored scripts are already committed; run `make vendor` explicitly to re-fetch.
 setup:
 	@echo "Initializing isolated virtual environment..."
 	$(UV) venv --clear $(HOME)/.local/venvs/canary-scan
-	@$(MAKE) vendor
 	@echo "Syncing dependencies..."
 	$(UV) sync --extra test
 
@@ -64,9 +65,10 @@ test:
 test-verbose:
 	$(UV) run --extra test pytest tests/ -v $(ARGS)
 
-# Lint
+# Lint and format check
 lint:
 	$(UV) run --extra test ruff check src/canary_scan/ tests/ $(ARGS)
+	$(UV) run --extra test ruff format --check src/canary_scan/ tests/
 
 # Format
 format:
@@ -76,6 +78,10 @@ format:
 lint-fix:
 	$(UV) run --extra test ruff check --fix src/canary_scan/ tests/
 	$(UV) run --extra test ruff format src/canary_scan/ tests/
+
+# Typecheck
+typecheck:
+	$(UV) run --extra test basedpyright $(ARGS)
 
 # Run canary-scan CLI (override: make run RUN_ARGS="deps --fix-hints")
 RUN_ARGS ?= --guide
@@ -93,7 +99,7 @@ fixtures:
 
 # Clean build/test artifacts
 clean:
-	rm -rf .canary-scan canary-scan-out dist build *.egg-info docs/site docs/.venv
+	rm -rf .canary-scan canary-scan-out dist build *.egg-info docs/site docs/.cache docs/.venv
 	find . -type d -name __pycache__ -exec rm -rf {} +
 	find . -type d -name .pytest_cache -exec rm -rf {} +
 	find . -type d -name .ruff_cache -exec rm -rf {} +
@@ -115,8 +121,8 @@ docs-sync:
 
 # Build documentation site
 docs-build:
-	cd docs && $(DOCS_UV) run mkdocs build --strict
+	cd docs && $(DOCS_UV) run zensical build --clean --strict
 
 # Serve documentation locally
 docs-serve:
-	cd docs && $(DOCS_UV) run mkdocs serve
+	cd docs && $(DOCS_UV) run zensical serve

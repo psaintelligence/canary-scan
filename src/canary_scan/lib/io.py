@@ -35,6 +35,15 @@ def read_jsonl(path: Path) -> list[Finding]:
     return findings
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: object) -> object:
+    if isinstance(value, str) and value.startswith(_CSV_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
 def write_csv(findings: list[Finding], path: Path) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     cols = Finding.csv_columns()
@@ -43,7 +52,8 @@ def write_csv(findings: list[Finding], path: Path) -> int:
         writer = csv.DictWriter(f, fieldnames=cols)
         writer.writeheader()
         for finding in findings:
-            writer.writerow(finding.to_csv_row())
+            row = {k: _sanitize_csv_cell(v) for k, v in finding.to_csv_row().items()}
+            writer.writerow(row)
             count += 1
     return count
 
@@ -58,7 +68,7 @@ def _sarif_rule(findings: list[Finding]) -> list[dict]:
                 "name": f.category,
                 "shortDescription": {"text": CATEGORY_INFO.get(f.category, f.category)},
                 "fullDescription": {"text": f.finding},
-                "helpUri": "https://github.com/psaintelligence/canary-scan#report-interpretation",
+                "helpUri": "https://psaintelligence.github.io/canary-scan/workflow/",
                 "defaultConfiguration": {"level": SARIF_LEVEL_MAP.get(_severity_enum(f.severity), "note")},
             }
     return list(seen.values())

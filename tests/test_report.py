@@ -101,13 +101,14 @@ def test_report_all(fixtures_dir, tmp_path):
 
 def test_findings_deduplication():
     from canary_scan.commands.report import _deduplicate_findings
+    from canary_scan.lib.config import Bucket
     from canary_scan.lib.models import Finding
 
     f1 = Finding(
         file="file.txt",
         sha256="123",
         file_type="txt",
-        bucket="other",
+        bucket=Bucket.OTHER,
         stage="metadata",
         category="active_url",
         subcategory="hyperlink",
@@ -123,7 +124,7 @@ def test_findings_deduplication():
         file="file.txt",
         sha256="123",
         file_type="txt",
-        bucket="other",
+        bucket=Bucket.OTHER,
         stage="remote-refs",
         category="active_url",
         subcategory="hyperlink",
@@ -139,7 +140,7 @@ def test_findings_deduplication():
         file="file.txt",
         sha256="123",
         file_type="txt",
-        bucket="other",
+        bucket=Bucket.OTHER,
         stage="embedded",
         category="active_url",
         subcategory="hyperlink",

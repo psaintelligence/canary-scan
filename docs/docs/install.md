@@ -9,7 +9,7 @@ The recommended way to run `canary-scan` is via Docker, as the image comes pre-b
 You can run the pre-built image directly from GitHub Container Registry:
 
 ```bash
-docker run --rm \
+docker run --rm --network=none \
   -v /path/to/datasource:/data:ro \
   -v /path/to/output:/output \
   ghcr.io/psaintelligence/canary-scan:latest scan /data -o /output
@@ -23,8 +23,8 @@ To build and run the Docker container locally:
 # Build the image
 docker build -t canary-scan .
 
-# Run the scan
-docker run --rm \
+# Run the scan (network-isolated)
+docker run --rm --network=none \
   -v /path/to/datasource:/data:ro \
   -v /path/to/output:/output \
   canary-scan scan /data -o /output
@@ -66,37 +66,35 @@ pip install "canary-scan[specialized]"
 
 | Binary | Ubuntu 24.04 package | Used by |
 |---|---|---|
+| `file` | `file` | inventory, remote-refs (MIME identification) |
 | `exiftool` | `libimage-exiftool-perl` | metadata, remote-refs, stego, uniqueness |
-| `qpdf` | `qpdf` | remote-refs, uniqueness |
-| `pdftotext` | `poppler-utils` | embedded, stego, uniqueness |
+| `qpdf` | `qpdf` | uniqueness (PDF normalization) |
 | `pdfimages` | `poppler-utils` | embedded |
-| `pdftohtml` | `poppler-utils` | stego |
-| `mutool` | `mupdf-tools` | stego |
-| `olevba` | `oletools` (Python dep) | remote-refs, embedded |
+| `mutool` | `mupdf-tools` | uniqueness (PDF visual page diffing) |
+| `olevba` | `oletools` (Python dep) | remote-refs |
 | `oleobj` | `oletools` (Python dep) | remote-refs, embedded |
 | `rtfobj` | `oletools` (Python dep) | remote-refs, embedded |
-| `rg` | `ripgrep` | remote-refs |
-| `unzip` | `unzip` | remote-refs, embedded |
 | `7z` | `p7zip-full` | remote-refs (archive extraction) |
 
 Install on Ubuntu 24.04:
 
 ```bash
-sudo apt install libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
-    ripgrep unzip p7zip-full
+sudo apt install file libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
+    p7zip-full
 ```
 
 ### Optional
 
 | Binary | Package | Used by | Notes |
 |---|---|---|---|
-| `unrar` | `unrar` | remote-refs | RAR archive extraction |
-| `compare` | `imagemagick` | uniqueness | Image pixel diff |
-| `steghide` | `steghide` | stego | JPEG/BMP steganography detection |
-| `stegseek` | [GitHub release](https://github.com/RickdeJager/stegseek/releases) | stego | Brute-force steganography cracker (opt-in) |
-| `peepdf` | `pip install peepdf-3` | remote-refs | Deep PDF stream analysis |
+| `unrar` | `unrar` | remote-refs | RAR archive extraction (via 7z/unrar) |
+| `compare` | `imagemagick` | uniqueness | Image & rendered PDF pixel diff |
+| `steghide` | `steghide` | stego | JPEG/BMP/WAV/AU steganography detection |
+| `stegseek` | [GitHub release](https://github.com/RickdeJager/stegseek/releases) | stego | Brute-force steganography cracker (opt-in, amd64) |
 | `pngcheck` | `pngcheck` | stego | PNG chunk structure audit |
-| `jq` | `jq` | User-facing | Pretty-print JSON output |
+| `jq` | `jq` | User-facing | Filter/format JSONL output |
+| `extract_msg` | `pip install extract_msg` | remote-refs | Outlook `.msg` parsing (included in core Python deps) |
+| `liblnk-python` | `pip install liblnk-python` | remote-refs | Windows `.lnk` shortcut parsing (included in core Python deps) |
 
 Install all optional tools:
 
@@ -148,8 +146,8 @@ pipx runpip canary-scan freeze > requirements.txt
 python3 -m pip download canary-scan -r requirements.txt -d ./wheelhouse/
 
 # Download .deb packages for system tools
-apt-get download libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
-    ripgrep unzip p7zip-full unrar
+apt-get download file libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
+    p7zip-full unrar
 ```
 
 ### 2. Transfer to the air-gapped host
@@ -167,4 +165,4 @@ pipx install --pip-args="--no-index --find-links ./wheelhouse" canary-scan
 ```
 
 !!! note "Bundled tools"
-    `canary-scan` bundles working reimplementations of Didier Stevens' `pdfid`, `pdf-parser`, and `rtfdump` scripts for air-gap-friendly operation. If the originals are on your `PATH`, they are preferred automatically. Otherwise the bundled versions run transparently. See `src/canary_scan/bundled/README.md` for provenance and licensing.
+    `canary-scan` bundles verbatim, commit-pinned copies of Didier Stevens' `pdfid`, `pdf-parser`, and `rtfdump` scripts from `DidierStevens/DidierStevensSuite` for air-gap-friendly operation, invoked directly via `python -m canary_scan.bundled.*`. See `src/canary_scan/bundled/README.md` and `VERSIONS.txt` for provenance and licensing.

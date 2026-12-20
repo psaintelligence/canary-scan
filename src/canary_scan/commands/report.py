@@ -100,7 +100,7 @@ def print_report_summary(findings: list[Finding], outdir: Path, counts: dict[str
 
     from canary_scan.lib.config import CATEGORY_INFO
 
-    console = Console()
+    console = Console(stderr=True)
 
     console.print("\n[bold cyan]Canary Scan Report Summary[/bold cyan]")
     console.print("")

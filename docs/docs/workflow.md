@@ -72,10 +72,10 @@ The report is JSONL — one finding per line — written to `.canary-scan/canary
 
 ```bash
 # All critical findings
-jq '.[] | select(.severity=="critical")' .canary-scan/canary-scan-report.json
+jq 'select(.severity=="critical")' .canary-scan/canary-scan-report.json
 
 # All findings for a specific file
-jq '.[] | select(.file | contains("sensitive.pdf"))' .canary-scan/canary-scan-report.json
+jq 'select(.file | contains("sensitive.pdf"))' .canary-scan/canary-scan-report.json
 
 # Count by category
 jq -s 'group_by(.category) | map({category: .[0].category, count: length})' \
@@ -187,13 +187,15 @@ The `canary-scan-state.json` file maintains an append-only `runs[]` array record
 ```
 .canary-scan/
   canary-scan-inventory.json        # inventory stage
-  canary-scan-metadata.json         # metadata stage
+  canary-scan-metadata.json         # metadata stage findings
+  canary-scan-metadata-cache.json   # persisted raw metadata for --resume / uniqueness stage
   canary-scan-remote-refs.json      # remote-refs stage
   canary-scan-embedded.json         # embedded stage
-  canary-scan-embedded/             # extracted embedded objects
+  canary-scan-embedded/             # extracted embedded objects (only kept with --keep-tmp)
+  canary-scan-extract/              # extracted nested archives (only kept with --keep-tmp)
   canary-scan-stego.json            # stego stage
   canary-scan-unique-clusters.json  # uniqueness stage
-  canary-scan-report.json           # final merged report (JSON)
+  canary-scan-report.json           # final merged report (JSONL)
   canary-scan-report.csv            # if --format csv|all
   canary-scan-report.sarif          # if --format sarif|all
   canary-scan-state.json            # run audit trail + flock state

@@ -73,6 +73,7 @@ def check_dependencies(enable_specialized: bool = False, strict: bool = False) -
     # the main app's entry points are symlinked onto PATH, not dependency
     # console scripts (e.g. olevba/oleobj/rtfobj from oletools).
     python_modules = {
+        "liblnk-python": "pylnk",
         "python-liblnk": "pylnk",
         "extract_msg": "extract_msg",
         "peepdf": "peepdf",
@@ -81,6 +82,9 @@ def check_dependencies(enable_specialized: bool = False, strict: bool = False) -
         "olevba": "oletools",
         "oleobj": "oletools",
         "rtfobj": "oletools",
+        "fonttools": "fontTools",
+        "pydicom": "pydicom",
+        "mutagen": "mutagen",
     }
 
     for name, (tier, install_hint, binary, purpose) in all_deps.items():

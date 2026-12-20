@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from canary_scan.lib.config import (
     LOCK_FILE,
@@ -105,7 +107,7 @@ class StateManager:
         self.datasource = datasource
         self.state_path = outdir / STATE_FILE
         self.lock_path = outdir / LOCK_FILE
-        self._lock_fh = None
+        self._lock_fh: TextIO | None = None
         self._state: State | None = None
         self._current_run: RunRecord | None = None
         self._stage_start_times: dict[str, float] = {}
@@ -143,7 +145,7 @@ class StateManager:
         return self._state
 
     def start_run(self, cli_args: list[str], stages_to_run: list[str]) -> RunRecord:
-        self.load()
+        state = self.load()
         run = RunRecord(
             run_id=str(uuid.uuid4()),
             started=time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -153,7 +155,7 @@ class StateManager:
             stages_run=stages_to_run,
         )
         self._current_run = run
-        self._state.runs.append(run)
+        state.runs.append(run)
         self.save()
         return run
 
@@ -167,15 +169,14 @@ class StateManager:
         self._stage_start_times[stage] = time.time()
 
     def stage_completed(self, stage: str, exit_code: int, artefact: str = "") -> None:
-        if self._state is None:
-            self.load()
+        state = self._state if self._state is not None else self.load()
         start_time = self._stage_start_times.get(stage)
         started_str = (
             time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(start_time))
             if start_time
             else time.strftime("%Y-%m-%dT%H:%M:%S")
         )
-        self._state.stages[stage] = StageStatus(
+        state.stages[stage] = StageStatus(
             exit_code=exit_code,
             started=started_str,
             finished=time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -186,9 +187,8 @@ class StateManager:
     def stage_should_run(self, stage: str, force: bool) -> bool:
         if force:
             return True
-        if self._state is None:
-            self.load()
-        status = self._state.stages.get(stage)
+        state = self._state if self._state is not None else self.load()
+        status = state.stages.get(stage)
         if status is None or status.exit_code != 0:
             return True
         return False
@@ -197,14 +197,23 @@ class StateManager:
         if self._state is None:
             return
         self.outdir.mkdir(parents=True, exist_ok=True)
-        with open(self.state_path, "w", encoding="utf-8") as f:
-            json.dump(self._state.to_dict(), f, indent=2)
+        fd, tmp_name = tempfile.mkstemp(dir=self.outdir, prefix=".canary-scan-state-", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self._state.to_dict(), f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self.state_path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink()
+            raise
 
     def all_stages_complete(self) -> bool:
-        if self._state is None:
-            self.load()
+        state = self._state if self._state is not None else self.load()
         for stage in STAGE_NAMES:
-            s = self._state.stages.get(stage)
+            s = state.stages.get(stage)
             if s is None or s.exit_code != 0:
                 return False
         return True

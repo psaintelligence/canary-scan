@@ -44,8 +44,10 @@ canary-scan stage stego /mnt/datasource --force
 | `--crack-steg` | `PATH` | — | Wordlist path for stegseek brute-forcing (applies to `stego` stage only). |
 | `--fuzzy-cluster` | flag | off | Allow version drift in near-duplicate clustering (applies to `uniqueness` stage only). |
 | `--min-cluster-size` | `INTEGER` | `2` | Minimum cluster size for uniqueness analysis. |
-| `--max-archive-depth` | `INTEGER` | `3` | Maximum archive recursion depth (applies to `remote-refs` and `embedded` stages). |
+| `--max-archive-depth` | `INTEGER` | `3` | Maximum archive recursion depth (applies to `remote-refs` stage). |
 | `--enable-specialized` | flag | off | Enable Tier 3 specialised file types. |
+| `--allowlist` | `PATH` | — | Path to a JSON or plain-text allowlist file (applies to `report` stage only). |
+| `--denylist` | `PATH` | — | Path to a JSON or plain-text denylist file (applies to `report` stage only). |
 | `--verbose` / `--quiet` | flag | off | Increase or reduce console output verbosity. |
 
 ## Available stages

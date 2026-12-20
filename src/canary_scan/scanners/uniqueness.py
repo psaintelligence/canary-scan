@@ -4,14 +4,31 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tempfile
 import zipfile
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 from canary_scan.lib.config import Bucket, Severity
 from canary_scan.lib.io import write_jsonl
 from canary_scan.lib.models import FileRecord, Finding
 from canary_scan.lib.runners import RunLogger, safe_subprocess
+
+MAX_IMAGE_COMPARISONS = 50
+MAX_PAIRWISE_IMAGE_GROUP = 10
+
+
+def _meta_get(meta: dict[str, Any], *names: str) -> Any:
+    """Lookup any of ``names`` in an ExifTool metadata dict, stripping ``Group:`` prefixes."""
+    for name in names:
+        if name in meta:
+            return meta[name]
+    target_set = set(names)
+    for key, value in meta.items():
+        if key.split(":", 1)[-1] in target_set:
+            return value
+    return None
 
 
 def _process_cluster(
@@ -63,6 +80,7 @@ def run(
 ) -> list[Finding]:
     from concurrent.futures import ProcessPoolExecutor
 
+    from rich.console import Console
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
     findings: list[Finding] = []
@@ -70,6 +88,7 @@ def run(
     logger.log(f"Stage uniqueness: {len(clusters)} clusters from {len(records)} files")
 
     active_clusters = {cid: mems for cid, mems in clusters.items() if len(mems) >= min_cluster_size}
+    err_console = Console(stderr=True)
 
     with ProcessPoolExecutor(max_workers=workers) as executor:
         futures = [
@@ -82,6 +101,7 @@ def run(
             MofNCompleteColumn(),
             TimeRemainingColumn(),
             transient=True,
+            console=err_console,
         ) as progress:
             task = progress.add_task("Analyzing near-duplicate uniqueness...", total=len(futures))
             for future in futures:
@@ -111,12 +131,12 @@ def _build_clusters(
     clusters: dict[str, list[FileRecord]] = defaultdict(list)
     for rec in records:
         meta = metadata.get(rec.path, {})
-        key_parts = [rec.bucket]
+        key_parts = [rec.bucket.value]
         page_count = _extract_page_count(meta)
         if page_count:
             key_parts.append(f"pages={page_count}")
-        producer = meta.get("PDF:Producer") or meta.get("Producer") or ""
-        creator = meta.get("PDF:Creator") or meta.get("Creator") or ""
+        producer = str(_meta_get(meta, "Producer") or "")
+        creator = str(_meta_get(meta, "Creator") or "")
         if fuzzy:
             producer = re.sub(r"v?\d[\d.]+", "", producer).strip()
             creator = re.sub(r"v?\d[\d.]+", "", creator).strip()
@@ -129,10 +149,8 @@ def _build_clusters(
 
 
 def _extract_page_count(meta: dict) -> str:
-    for k in ("PDF:PageCount", "PageCount", "Pages"):
-        if k in meta:
-            return str(meta[k])
-    return ""
+    val = _meta_get(meta, "PageCount", "Pages")
+    return str(val) if val is not None else ""
 
 
 def _find_fingerprint_diffs(
@@ -222,11 +240,12 @@ def _diff_pdfs(
     normalized: list[str] = []
     tmp_dir = outdir / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    for rec in members:
-        tmp = tmp_dir / f"canary-scan-qdf-{rec.sha256[:12]}.pdf"
-        try:
+    with tempfile.TemporaryDirectory(dir=tmp_dir, prefix="canary-scan-pdf-") as work_dir_str:
+        work_dir = Path(work_dir_str)
+        for idx, rec in enumerate(members):
+            tmp = work_dir / f"canary-scan-qdf-{idx}-{rec.sha256[:12]}.pdf"
             result = safe_subprocess(
-                ["qpdf", "--qdf", rec.path, str(tmp)],
+                ["qpdf", "--qdf", "--", rec.path, str(tmp)],
                 logger=logger,
                 timeout=60,
             )
@@ -234,36 +253,29 @@ def _diff_pdfs(
                 normalized.append(tmp.read_text(encoding="utf-8", errors="replace"))
             else:
                 normalized.append("")
-        finally:
-            if tmp.exists():
-                import contextlib
 
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
-
-    normalized_hashes = set(hashlib.sha256(n.encode()).hexdigest() for n in normalized)
-    if len(normalized_hashes) > 1:
-        diffs.append(
-            Diff(
-                "pdf_normalized_bytes",
-                "normalized PDF bodies differ (potential per-recipient watermark)",
-                "qpdf --qdf diff",
+        normalized_hashes = {hashlib.sha256(n.encode()).hexdigest() for n in normalized}
+        if len(normalized_hashes) > 1:
+            diffs.append(
+                Diff(
+                    "pdf_normalized_bytes",
+                    "normalized PDF bodies differ (potential per-recipient watermark)",
+                    "qpdf --qdf diff",
+                )
             )
-        )
-    else:
-        # Render the first page of each near-duplicate PDF to PNG and compare
-        # both by hash and — when ImageMagick `compare` is available — by actual
-        # pixel difference count. The pixel-diff evidence is what surfaces
-        # tracking dots / yellow-dot watermarks that survive hash-identical
-        # rendering pipelines.
-        png_hashes = []
-        png_paths = []
-        try:
-            for rec in members:
-                png_path = tmp_dir / f"canary-scan-page-{rec.sha256[:12]}.png"
+        else:
+            # Render the first page of each near-duplicate PDF to PNG and compare
+            # both by hash and — when ImageMagick `compare` is available — by actual
+            # pixel difference count. The pixel-diff evidence is what surfaces
+            # tracking dots / yellow-dot watermarks that survive hash-identical
+            # rendering pipelines.
+            png_hashes: list[str] = []
+            png_paths: list[Path] = []
+            for idx, rec in enumerate(members):
+                png_path = work_dir / f"canary-scan-page-{idx}-{rec.sha256[:12]}.png"
                 png_paths.append(png_path)
                 result = safe_subprocess(
-                    ["mutool", "draw", "-o", str(png_path), "-r", "150", rec.path, "1"],
+                    ["mutool", "draw", "-o", str(png_path), "-r", "150", "--", rec.path, "1"],
                     logger=logger,
                     timeout=30,
                 )
@@ -277,7 +289,7 @@ def _diff_pdfs(
                 ae_evidence = ""
                 if len(png_paths) >= 2:
                     cmp = safe_subprocess(
-                        ["compare", "-metric", "AE", str(png_paths[0]), str(png_paths[1]), "/dev/null"],
+                        ["compare", "-metric", "AE", "--", str(png_paths[0]), str(png_paths[1]), "/dev/null"],
                         logger=logger,
                         timeout=30,
                     )
@@ -294,13 +306,6 @@ def _diff_pdfs(
                         "mutool draw page diff" + ae_evidence,
                     )
                 )
-        finally:
-            for p in png_paths:
-                if p.exists():
-                    import contextlib
-
-                    with contextlib.suppress(OSError):
-                        p.unlink()
     return diffs
 
 
@@ -342,7 +347,8 @@ def _diff_ooxml(members: list[FileRecord]) -> list[Diff]:
     diffs: list[Diff] = []
     if len(members) < 2:
         return diffs
-    core_xmls: list[str] = []
+    fingerprints: list[tuple[str, str]] = []
+    summaries: list[str] = []
     for rec in members:
         try:
             with zipfile.ZipFile(rec.path) as z:
@@ -353,18 +359,24 @@ def _diff_ooxml(members: list[FileRecord]) -> list[Diff]:
                 )
         except (zipfile.BadZipFile, OSError):
             core = ""
-        guid = re.search(r"<(?:cp:|)guid[^>]*>([^<]+)<", core, re.IGNORECASE)
-        revision = re.search(r"<(?:cp:|)revision[^>]*>([^<]+)<", core, re.IGNORECASE)
-        if guid:
-            core_xmls.append(f"guid={guid.group(1)}")
-        if revision:
-            core_xmls.append(f"rev={revision.group(1)}")
-    if len(set(core_xmls)) > 1:
+        guid_m = re.search(r"<(?:cp:|)guid[^>]*>([^<]+)<", core, re.IGNORECASE)
+        rev_m = re.search(r"<(?:cp:|)revision[^>]*>([^<]+)<", core, re.IGNORECASE)
+        guid_val = guid_m.group(1).strip() if guid_m else ""
+        rev_val = rev_m.group(1).strip() if rev_m else ""
+        fingerprints.append((guid_val, rev_val))
+        if guid_val or rev_val:
+            parts = []
+            if guid_val:
+                parts.append(f"guid={guid_val}")
+            if rev_val:
+                parts.append(f"rev={rev_val}")
+            summaries.append(f"{Path(rec.path).name}({', '.join(parts)})")
+    if len(set(fingerprints)) > 1:
         diffs.append(
             Diff(
                 "core_xml_guid_revision",
                 "OOXML core.xml GUID or revision differs among near-duplicates",
-                " | ".join(core_xmls),
+                " | ".join(summaries),
             )
         )
     return diffs
@@ -374,23 +386,39 @@ def _diff_images(members: list[FileRecord], metadata: dict[str, dict], logger: R
     diffs: list[Diff] = []
     if len(members) < 2:
         return diffs
-    sizes = set()
-    for rec in members:
+    dim_groups: dict[str, list[tuple[int, FileRecord]]] = defaultdict(list)
+    for idx, rec in enumerate(members):
         meta = metadata.get(rec.path, {})
-        w = meta.get("ImageWidth") or meta.get("ExifImageWidth") or ""
-        h = meta.get("ImageHeight") or meta.get("ExifImageHeight") or ""
-        sizes.add(f"{w}x{h}")
+        w = _meta_get(meta, "ImageWidth", "ExifImageWidth")
+        h = _meta_get(meta, "ImageHeight", "ExifImageHeight")
+        dim_key = f"{'' if w is None else w}x{'' if h is None else h}"
+        dim_groups[dim_key].append((idx, rec))
+    sizes = set(dim_groups.keys())
     if len(sizes) > 1:
-        diffs.append(Diff("image_dimensions", "image dimensions differ among near-duplicates", str(sizes)))
-    # Pairwise pixel comparison across all members (not just first two) so
-    # larger clusters surface a difference between any two near-duplicates.
+        diffs.append(Diff("image_dimensions", "image dimensions differ among near-duplicates", str(sorted(sizes))))
+
+    # Group by identical dimensions and cap total comparisons to avoid O(N^2) explosion.
     max_ae = 0
     max_pair: tuple[int, int] | None = None
-    n = len(members)
-    for i in range(n):
-        for j in range(i + 1, n):
+    comparisons = 0
+    for group in dim_groups.values():
+        if len(group) < 2:
+            continue
+        if len(group) <= MAX_PAIRWISE_IMAGE_GROUP:
+            pairs = [(group[a], group[b]) for a in range(len(group)) for b in range(a + 1, len(group))]
+        else:
+            # For large clusters, compare each member against the first member in O(N).
+            pairs = [(group[0], group[b]) for b in range(1, len(group))]
+
+        for (i, rec_i), (j, rec_j) in pairs:
+            if comparisons >= MAX_IMAGE_COMPARISONS:
+                logger.log(
+                    f"Stage uniqueness: capped image pixel comparisons at {MAX_IMAGE_COMPARISONS} for cluster of {len(members)}"
+                )
+                break
+            comparisons += 1
             result = safe_subprocess(
-                ["compare", "-metric", "AE", members[i].path, members[j].path, "/dev/null"],
+                ["compare", "-metric", "AE", "--", rec_i.path, rec_j.path, "/dev/null"],
                 logger=logger,
                 timeout=30,
             )
@@ -402,6 +430,9 @@ def _diff_images(members: list[FileRecord], metadata: dict[str, dict], logger: R
                         max_pair = (i, j)
                 except ValueError:
                     pass
+        if comparisons >= MAX_IMAGE_COMPARISONS:
+            break
+
     if 0 < max_ae < 1000 and max_pair is not None:
         i, j = max_pair
         diffs.append(
@@ -420,12 +451,13 @@ def _diff_metadata(members: list[FileRecord], metadata: dict[str, dict]) -> list
         return diffs
     keys_to_check = ("DocumentID", "InstanceID", "OriginalDocumentID", "GUID", "DocId")
     for key in keys_to_check:
-        vals = set()
+        vals: set[str] = set()
         for rec in members:
             meta = metadata.get(rec.path, {})
-            val = str(meta.get(key, ""))
+            raw_val = _meta_get(meta, key)
+            val = "" if raw_val is None else str(raw_val)
             if val:
                 vals.add(val)
         if len(vals) > 1:
-            diffs.append(Diff(key.lower(), f"metadata field {key} differs among near-duplicates", str(vals)))
+            diffs.append(Diff(key.lower(), f"metadata field {key} differs among near-duplicates", str(sorted(vals))))
     return diffs
