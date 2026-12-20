@@ -115,7 +115,7 @@ docs-sync:
 
 # Build documentation site
 docs-build:
-	cd docs && $(DOCS_UV) run mkdocs build
+	cd docs && $(DOCS_UV) run mkdocs build --strict
 
 # Serve documentation locally
 docs-serve:
