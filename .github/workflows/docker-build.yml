@@ -64,7 +64,7 @@ jobs:
   container:
     needs: [tag-alignment, project-tests]
     if: ${{ !failure() && !cancelled() }}
-    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@b1e23c289c5910602283fec97d983607f673dd21 # v1.1.0
+    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@63984315028689243f03f73b3cd1cdddc4c69f44 # v1.2.0
     permissions:
       contents: read
       packages: write
