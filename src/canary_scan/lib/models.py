@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from canary_scan.lib.config import TOOL_NAME, TOOL_VERSION, Bucket, Severity
+from canary_scan.lib.config import TOOL_NAME, Bucket, Severity
 
 
 @dataclass
@@ -180,5 +180,15 @@ def make_info_finding(rec: FileRecord, stage: str, message: str) -> Finding:
     )
 
 
-def tool_info() -> dict[str, str]:
-    return {"name": TOOL_NAME, "version": TOOL_VERSION}
+def make_error_finding(rec: FileRecord, stage: str, message: str) -> Finding:
+    return Finding.from_file_record(
+        rec,
+        stage=stage,
+        category="scan_error",
+        subcategory="",
+        finding=message,
+        evidence="",
+        tool=TOOL_NAME,
+        severity=Severity.INFO,
+        confidence=0.0,
+    )

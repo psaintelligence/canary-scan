@@ -114,7 +114,8 @@ def test_eml_tracking_pixel(fixtures_dir, tmp_path):
     logger.close()
 
 
-def test_png_text_canary(fixtures_dir, tmp_path):
+def test_png_text_canary(fixtures_dir, tmp_path, require_binary):
+    require_binary("exiftool")
     outdir = tmp_path / ".canary-scan"
     outdir.mkdir()
     logger = RunLogger(outdir / "canary-scan.log")
@@ -123,7 +124,7 @@ def test_png_text_canary(fixtures_dir, tmp_path):
     rec = make_rec(fixtures_dir / "png_text_canary.png", Bucket.IMAGE)
     findings = route(rec, Bucket.IMAGE, logger, 3, False, 0)
 
-    assert len(findings) >= 0
+    assert any("png-canary" in f.evidence for f in findings)
     logger.close()
 
 

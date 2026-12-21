@@ -5,15 +5,15 @@ Format: lightweight ADR — Status / Context / Decision / Consequences.
 
 ---
 
-## ADR-001: Python 3.10+ (broad LTS compatibility)
+## ADR-001: Python 3.12+ (security & active support)
 
-**Status:** Accepted (revised 2026-07; supersedes original 3.12-only target)
+**Status:** Accepted (revised 2026-12; supersedes Python 3.10+ target)
 
-**Context:** canary-scan targets forensic/analysis VMs and CI matrices across modern Python releases. Original target was 3.12 (Ubuntu 24.04 LTS), but the project now supports 3.10 through 3.14 to cover older LTS hosts and latest stable alike.
+**Context:** Supporting Python 3.10 pulled vulnerable `<3.11` / `<3.11.5` fork resolutions into `uv.lock` (`pillow==12.3.0`, `soupsieve==2.10` — 65 OSV advisories total).
 
-**Decision:** `requires-python = ">=3.10"`. Use `match` statements (3.10+), `X | None` type hints (3.10+), and `from __future__ import annotations` for forward-reference safety. Do not use 3.13-only features. CI matrix tests 3.10 / 3.11 / 3.12 / 3.13 / 3.14.
+**Decision:** `requires-python = ">=3.12"`. CI matrix tests 3.12 / 3.13 / 3.14. All bundled Didier Stevens analyzers (`pdfid`, `pdf_parser`, `rtfdump`) are invoked in-process via `canary_scan.lib.pdf_inspect`.
 
-**Consequences:** Broader compatibility across LTS distributions. Skills like `python-pro` that reference 3.13 features should be adapted when applied to this project.
+**Consequences:** Clean 0-CVE lockfiles and faster CI without dual fork resolutions.
 
 ---
 
@@ -21,7 +21,7 @@ Format: lightweight ADR — Status / Context / Decision / Consequences.
 
 **Status:** Accepted
 
-**Context:** The CLI has 6 subcommands (`scan`, `stage`, `verify`, `deps`, `report`, `--guide`) with many shared options (20+ flags). Rich output is desired for tables (dep matrix, summary).
+**Context:** The CLI has 4 subcommands (`scan`, `stage`, `deps`, `report`) plus top-level `--version` and `--guide`. Rich output is desired for tables (dep matrix, summary).
 
 **Decision:** Use `typer[all]` which provides Click-based CLI with Rich integration, type-safe options via enums, and `no_args_is_help` behaviour.
 

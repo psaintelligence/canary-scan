@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import tempfile
@@ -62,10 +63,10 @@ def _process_cluster(
                 )
     except Exception as e:
         logger.log(f"Stage uniqueness: error on cluster {cluster_id}: {e}")
-        from canary_scan.lib.models import make_info_finding
+        from canary_scan.lib.models import make_error_finding
 
         for rec in members:
-            findings.append(make_info_finding(rec, "uniqueness", f"uniqueness stage error: {e}"))
+            findings.append(make_error_finding(rec, "uniqueness", f"uniqueness stage error: {e}"))
     return findings
 
 
@@ -170,7 +171,7 @@ def _find_fingerprint_diffs(
         case Bucket.OOXML:
             diffs = _diff_ooxml(members)
         case Bucket.ODF:
-            diffs = _diff_ooxml(members)
+            diffs = _diff_odf(members)
         case Bucket.OLE:
             diffs = _diff_text(members)
         case Bucket.IMAGE:
@@ -240,56 +241,52 @@ def _diff_pdfs(
     normalized: list[str] = []
     tmp_dir = outdir / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=tmp_dir, prefix="canary-scan-pdf-") as work_dir_str:
-        work_dir = Path(work_dir_str)
-        for idx, rec in enumerate(members):
-            tmp = work_dir / f"canary-scan-qdf-{idx}-{rec.sha256[:12]}.pdf"
-            result = safe_subprocess(
-                ["qpdf", "--qdf", "--", rec.path, str(tmp)],
-                logger=logger,
-                timeout=60,
-            )
-            if result.returncode == 0 and tmp.exists():
-                normalized.append(tmp.read_text(encoding="utf-8", errors="replace"))
-            else:
-                normalized.append("")
-
-        normalized_hashes = {hashlib.sha256(n.encode()).hexdigest() for n in normalized}
-        if len(normalized_hashes) > 1:
-            diffs.append(
-                Diff(
-                    "pdf_normalized_bytes",
-                    "normalized PDF bodies differ (potential per-recipient watermark)",
-                    "qpdf --qdf diff",
-                )
-            )
-        else:
-            # Render the first page of each near-duplicate PDF to PNG and compare
-            # both by hash and — when ImageMagick `compare` is available — by actual
-            # pixel difference count. The pixel-diff evidence is what surfaces
-            # tracking dots / yellow-dot watermarks that survive hash-identical
-            # rendering pipelines.
-            png_hashes: list[str] = []
-            png_paths: list[Path] = []
+    try:
+        with tempfile.TemporaryDirectory(dir=tmp_dir, prefix="canary-scan-pdf-") as work_dir_str:
+            work_dir = Path(work_dir_str)
             for idx, rec in enumerate(members):
-                png_path = work_dir / f"canary-scan-page-{idx}-{rec.sha256[:12]}.png"
-                png_paths.append(png_path)
+                tmp = work_dir / f"canary-scan-qdf-{idx}-{rec.sha256[:12]}.pdf"
                 result = safe_subprocess(
-                    ["mutool", "draw", "-o", str(png_path), "-r", "150", "--", rec.path, "1"],
+                    ["qpdf", "--qdf", "--", rec.path, str(tmp)],
                     logger=logger,
-                    timeout=30,
+                    timeout=60,
                 )
-                if result.returncode == 0 and png_path.exists():
-                    png_data = png_path.read_bytes()
-                    png_hashes.append(hashlib.sha256(png_data).hexdigest())
-                else:
-                    png_hashes.append("")
-            if len(set(png_hashes)) > 1:
-                # Try to quantify the visual difference with ImageMagick.
-                ae_evidence = ""
-                if len(png_paths) >= 2:
+                if result.returncode == 0 and tmp.exists():
+                    normalized.append(tmp.read_text(encoding="utf-8", errors="replace"))
+
+            normalized_hashes = {hashlib.sha256(n.encode()).hexdigest() for n in normalized}
+            if len(normalized) >= 2 and len(normalized_hashes) > 1:
+                diffs.append(
+                    Diff(
+                        "pdf_normalized_bytes",
+                        "normalized PDF bodies differ (potential per-recipient watermark)",
+                        "qpdf --qdf diff",
+                    )
+                )
+            elif len(normalized) >= 2:
+                # Render the first page of each near-duplicate PDF to PNG and compare
+                # both by hash and — when ImageMagick `compare` is available — by actual
+                # pixel difference count. The pixel-diff evidence is what surfaces
+                # tracking dots / yellow-dot watermarks that survive hash-identical
+                # rendering pipelines.
+                valid_pngs: list[tuple[Path, str]] = []
+                for idx, rec in enumerate(members):
+                    png_path = work_dir / f"canary-scan-page-{idx}-{rec.sha256[:12]}.png"
+                    result = safe_subprocess(
+                        ["mutool", "draw", "-o", str(png_path), "-r", "150", "--", rec.path, "1"],
+                        logger=logger,
+                        timeout=30,
+                    )
+                    if result.returncode == 0 and png_path.exists():
+                        png_data = png_path.read_bytes()
+                        valid_pngs.append((png_path, hashlib.sha256(png_data).hexdigest()))
+                if len(valid_pngs) >= 2 and len({h for _, h in valid_pngs}) > 1:
+                    # Try to quantify the visual difference with ImageMagick on the first differing pair.
+                    base_path, base_hash = valid_pngs[0]
+                    other_path = next(p for p, h in valid_pngs[1:] if h != base_hash)
+                    ae_evidence = ""
                     cmp = safe_subprocess(
-                        ["compare", "-metric", "AE", "--", str(png_paths[0]), str(png_paths[1]), "/dev/null"],
+                        ["compare", "-metric", "AE", "--", str(base_path), str(other_path), "/dev/null"],
                         logger=logger,
                         timeout=30,
                     )
@@ -299,13 +296,16 @@ def _diff_pdfs(
                             ae_evidence = f" (pixel diff vs first member: {ae} pixels)"
                         except ValueError:
                             pass
-                diffs.append(
-                    Diff(
-                        "pdf_pixel_diff",
-                        "rendered PDF pages differ visually (potential yellow dots or per-recipient watermark)",
-                        "mutool draw page diff" + ae_evidence,
+                    diffs.append(
+                        Diff(
+                            "pdf_pixel_diff",
+                            "rendered PDF pages differ visually (potential yellow dots or per-recipient watermark)",
+                            "mutool draw page diff" + ae_evidence,
+                        )
                     )
-                )
+    finally:
+        with contextlib.suppress(OSError):
+            tmp_dir.rmdir()
     return diffs
 
 
@@ -376,6 +376,72 @@ def _diff_ooxml(members: list[FileRecord]) -> list[Diff]:
             Diff(
                 "core_xml_guid_revision",
                 "OOXML core.xml GUID or revision differs among near-duplicates",
+                " | ".join(summaries),
+            )
+        )
+    return diffs
+
+
+def _diff_odf(members: list[FileRecord]) -> list[Diff]:
+    diffs: list[Diff] = []
+    if len(members) < 2:
+        return diffs
+    max_meta_bytes = 5 * 1024 * 1024
+    fingerprints: list[tuple[str, str, str, str, tuple[tuple[str, str], ...]]] = []
+    summaries: list[str] = []
+    for rec in members:
+        meta_xml = ""
+        try:
+            with zipfile.ZipFile(rec.path) as z:
+                if "meta.xml" in z.namelist():
+                    info = z.getinfo("meta.xml")
+                    if not (info.flag_bits & 0x1) and info.file_size <= max_meta_bytes:
+                        with z.open(info, "r") as stream:
+                            data = stream.read(max_meta_bytes + 1)
+                        if len(data) <= max_meta_bytes:
+                            meta_xml = data.decode("utf-8", errors="replace")
+        except (zipfile.BadZipFile, OSError, RuntimeError):
+            meta_xml = ""
+
+        def _extract_tag(tag: str, xml_text: str = meta_xml) -> str:
+            m = re.search(rf"<{tag}[^>]*>([^<]*)</{tag}>", xml_text, re.IGNORECASE)
+            return m.group(1).strip() if m else ""
+
+        creator = _extract_tag("dc:creator")
+        initial_creator = _extract_tag("meta:initial-creator")
+        editing_cycles = _extract_tag("meta:editing-cycles")
+        generator = _extract_tag("meta:generator")
+        user_defined = tuple(
+            sorted(
+                (m.group(1).strip(), m.group(2).strip())
+                for m in re.finditer(
+                    r'<meta:user-defined[^>]*meta:name=["\']([^"\']+)["\'][^>]*>([^<]*)</meta:user-defined>',
+                    meta_xml,
+                    re.IGNORECASE,
+                )
+            )
+        )
+        fp = (creator, initial_creator, editing_cycles, generator, user_defined)
+        fingerprints.append(fp)
+        parts = []
+        if creator:
+            parts.append(f"creator={creator}")
+        if initial_creator:
+            parts.append(f"initial={initial_creator}")
+        if editing_cycles:
+            parts.append(f"cycles={editing_cycles}")
+        if generator:
+            parts.append(f"gen={generator}")
+        if user_defined:
+            parts.append("user=" + ",".join(f"{k}={v}" for k, v in user_defined))
+        if parts:
+            summaries.append(f"{Path(rec.path).name}({', '.join(parts)})")
+
+    if len(set(fingerprints)) > 1:
+        diffs.append(
+            Diff(
+                "odf_meta_xml",
+                "ODF meta.xml metadata differs among near-duplicates",
                 " | ".join(summaries),
             )
         )

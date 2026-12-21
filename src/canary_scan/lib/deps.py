@@ -76,7 +76,6 @@ def check_dependencies(enable_specialized: bool = False, strict: bool = False) -
         "liblnk-python": "pylnk",
         "python-liblnk": "pylnk",
         "extract_msg": "extract_msg",
-        "peepdf": "peepdf",
         "pyOneNote": "pyOneNote",
         "oletools": "oletools",
         "olevba": "oletools",
@@ -136,6 +135,9 @@ def format_hint_rich(install_hint: str) -> str:
 
     tag_colors = {
         "pip": "yellow",
+        "apt": "cyan",
+        "rpm": "cyan",
+        "apk": "cyan",
         "apt|rpm|apk": "cyan",
         "apt|rpm": "cyan",
         "build": "magenta",

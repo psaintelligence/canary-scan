@@ -259,6 +259,10 @@ def test_7z_extract_flags_and_symlink_validation(tmp_path):
     logger = RunLogger(tmp_path / "test.log")
 
     def fake_7z(cmd, **kwargs):
+        if cmd[:4] == ["7z", "l", "-slt", "-p"]:
+            assert "--" in cmd
+            listing = "----------\nPath = real.txt\nFolder = -\nSize = 5\nEncrypted = -\n"
+            return MagicMock(returncode=0, stdout=listing, stderr="")
         assert cmd[:4] == ["7z", "x", "-snl", "-p"]
         assert "--" in cmd
         dest.mkdir(parents=True, exist_ok=True)
@@ -449,9 +453,10 @@ def test_state_save_atomic(tmp_path):
 
 def test_deps_no_phantom_required_and_specialized_modules():
     """Phantom tools are removed from DEPS and specialized Python packages are detected via find_spec."""
-    for phantom in ("pdftotext", "pdftohtml", "rg", "unzip"):
+    for phantom in ("pdftotext", "pdftohtml", "rg", "unzip", "peepdf"):
         assert phantom not in DEPS
-    assert DEPS["peepdf"][1] == "[pip] peepdf-3"
+    assert DEPS["extract_msg"][0] == "required"
+    assert DEPS["liblnk-python"][0] == "required"
     assert DEPS["liblnk-python"][1] == "[pip] liblnk-python"
 
     with patch("canary_scan.lib.deps.shutil.which", return_value=None):

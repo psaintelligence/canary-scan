@@ -48,6 +48,7 @@ canary-scan stage stego /mnt/datasource --force
 | `--enable-specialized` | flag | off | Enable Tier 3 specialised file types. |
 | `--allowlist` | `PATH` | — | Path to a JSON or plain-text allowlist file (applies to `report` stage only). |
 | `--denylist` | `PATH` | — | Path to a JSON or plain-text denylist file (applies to `report` stage only). |
+| `--canary-patterns` | `PATH` | — | Path to a JSON or plain-text custom canarytoken patterns file (`remote-refs` stage). |
 | `--verbose` / `--quiet` | flag | off | Increase or reduce console output verbosity. |
 
 ## Available stages

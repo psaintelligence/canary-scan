@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14"]
 
     env:
       UV_PROJECT_ENVIRONMENT: /home/runner/.local/venvs/canary-scan
@@ -76,7 +76,14 @@ jobs:
         run: uv run --extra test basedpyright
 
       - name: Run tests
-        run: uv run --extra test pytest tests/ -v
+        run: uv run --extra test pytest --cov=canary_scan --cov-report=term-missing tests/ -v
 
       - name: Verify CLI
         run: uv run --extra test canary-scan --version
+
+      - name: Build and smoke-test wheel
+        run: |
+          set -euo pipefail
+          uv build --wheel --out-dir dist
+          uv run --isolated --no-project --with dist/*.whl canary-scan --version
+          uv run --isolated --no-project --with dist/*.whl python -c "import importlib.resources as r; p = r.files('canary_scan.bundled') / 'VERSIONS.txt'; assert p.is_file(), 'VERSIONS.txt missing from wheel'"

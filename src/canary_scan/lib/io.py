@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from canary_scan.lib.config import CATEGORY_INFO, SARIF_LEVEL_MAP, TOOL_NAME, TOOL_VERSION
-from canary_scan.lib.models import Finding
+from canary_scan.lib.models import FileRecord, Finding
 
 
 def write_jsonl(findings: Iterable[Finding], path: Path) -> int:
@@ -35,11 +35,36 @@ def read_jsonl(path: Path) -> list[Finding]:
     return findings
 
 
+def write_file_records(records: Iterable[FileRecord], path: Path) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with open(path, "w", encoding="utf-8") as f:
+        for record in records:
+            f.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
+            count += 1
+    return count
+
+
+def read_file_records(path: Path) -> list[FileRecord]:
+    records: list[FileRecord] = []
+    if not path.exists():
+        return records
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            records.append(FileRecord.from_dict(json.loads(line)))
+    return records
+
+
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _sanitize_csv_cell(value: object) -> object:
-    if isinstance(value, str) and value.startswith(_CSV_FORMULA_PREFIXES):
+    if isinstance(value, str) and (
+        value.startswith(_CSV_FORMULA_PREFIXES) or value.lstrip(" \t\r\n").startswith(("=", "+", "-", "@"))
+    ):
         return f"'{value}"
     return value
 

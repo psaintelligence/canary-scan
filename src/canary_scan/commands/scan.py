@@ -58,6 +58,9 @@ def scan(
     ),
     allowlist: Path | None = typer.Option(None, "--allowlist", help="Path to JSON or text allowlist rules."),
     denylist: Path | None = typer.Option(None, "--denylist", help="Path to JSON or text denylist rules."),
+    canary_patterns: Path | None = typer.Option(
+        None, "--canary-patterns", help="Path to JSON or text custom canarytoken patterns."
+    ),
     verbose: bool = typer.Option(False, "--verbose/--quiet", help="Verbose or quiet output."),
 ) -> None:
     """
@@ -92,6 +95,7 @@ def scan(
         allowlist=allowlist,
         denylist=denylist,
         verbose=verbose,
+        canary_patterns=canary_patterns,
     )
 
 
@@ -115,7 +119,27 @@ def execute_pipeline(
     allowlist: Path | None = None,
     denylist: Path | None = None,
     verbose: bool = False,
+    canary_patterns: Path | None = None,
 ) -> None:
+    ds_path = Path(datasource)
+    if not ds_path.exists() or not ds_path.is_dir():
+        console.print(
+            f"[bold red]ERROR:[/bold red] Data-source directory does not exist or is not a directory: {ds_path}"
+        )
+        raise typer.Exit(1)
+    if workers < 1:
+        console.print(f"[bold red]ERROR:[/bold red] --workers must be >= 1 (got {workers})")
+        raise typer.Exit(1)
+    if min_cluster_size < 2:
+        console.print(f"[bold red]ERROR:[/bold red] --min-cluster-size must be >= 2 (got {min_cluster_size})")
+        raise typer.Exit(1)
+    if max_archive_depth < 0:
+        console.print(f"[bold red]ERROR:[/bold red] --max-archive-depth must be >= 0 (got {max_archive_depth})")
+        raise typer.Exit(1)
+    if crack_steg is not None and not Path(crack_steg).is_file():
+        console.print(f"[bold red]ERROR:[/bold red] --crack-steg wordlist not found or not a file: {crack_steg}")
+        raise typer.Exit(1)
+
     check_readonly_mount(datasource)
     status = check_dependencies(enable_specialized=enable_specialized, strict=strict_deps)
     assert_required_deps(status)
@@ -125,7 +149,7 @@ def execute_pipeline(
     try:
         exit_code = run_pipeline(
             state=state,
-            datasource=Path(datasource),
+            datasource=ds_path,
             outdir=outdir,
             stages=stages,
             fmt=fmt,
@@ -143,6 +167,7 @@ def execute_pipeline(
             allowlist=allowlist,
             denylist=denylist,
             verbose=verbose,
+            canary_patterns=canary_patterns,
         )
         if exit_code != 0:
             raise typer.Exit(exit_code)

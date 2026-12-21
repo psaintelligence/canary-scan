@@ -40,19 +40,17 @@ def test_pdf_incremental_updates(tmp_path):
 
 def test_pdf_encrypted_detection(tmp_path):
     pdf_path = tmp_path / "encrypted.pdf"
-    pdf_path.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    pdf_path.write_bytes(
+        b"%PDF-1.4\n"
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        b"2 0 obj << /Filter /Standard /V 2 /Length 128 >> endobj\n"
+        b"trailer << /Size 3 /Root 1 0 R /Encrypt 2 0 R >>\n"
+        b"%%EOF\n"
+    )
 
     rec = make_rec(pdf_path, Bucket.PDF)
     logger = RunLogger(tmp_path / "test.log")
-
-    # Mock pdfid output to include /Encrypt 1
-    mock_res = MagicMock()
-    mock_res.returncode = 0
-    mock_res.stdout = "  /Encrypt 1\n  /JS 0\n"
-    mock_res.stderr = ""
-
-    with patch("canary_scan.lib.runners.subprocess.run", return_value=mock_res):
-        findings = c_pdf(rec, logger)
+    findings = c_pdf(rec, logger)
 
     enc_findings = [f for f in findings if f.category == "encrypted_file"]
     assert len(enc_findings) == 1

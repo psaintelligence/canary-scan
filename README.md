@@ -12,7 +12,7 @@ Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintellige
 
 When you receive a large document dump from an external party — a leak, legal disclosure, or investigation — those files and documents can contain deliberate or indirect canaries: tracking pixels, embedded JavaScript, remote template links, steganographic watermarks, or per-recipient metadata fingerprints that phone home the moment a file is opened.
 
-`canary-scan` inspects files **without opening it in its native viewer**, extracting and analysing raw structure, metadata, embedded objects, and near-duplicate fingerprints to surface anything that may reveal to an external party that the data-source is being examined.
+`canary-scan` inspects files **without opening them in their native viewers**, extracting and analysing raw structure, metadata, embedded objects, and near-duplicate fingerprints to surface anything that may reveal to an external party that the data-source is being examined.
 
 → **Full documentation:** [psaintelligence.github.io/canary-scan](https://psaintelligence.github.io/canary-scan)
 

@@ -14,6 +14,7 @@ LOCK_FILE = "canary-scan.lock"
 LOG_FILE = "canary-scan.log"
 STATE_FILE = "canary-scan-state.json"
 METADATA_CACHE_FILE = "canary-scan-metadata-cache.json"
+INVENTORY_RECORDS_FILE = "canary-scan-inventory-records.json"
 
 STAGE_NAMES = ["inventory", "metadata", "remote-refs", "embedded", "stego", "uniqueness", "report"]
 STAGE_ARTEFACTS = {
@@ -43,8 +44,6 @@ STAGE_DESCRIPTIONS = {
     "uniqueness": "Uniqueness & Fingerprints (clusters near-duplicates to find per-recipient canaries)",
     "report": "Final Report (merges stage outputs, filters by severity, formats final report)",
 }
-STAGE_TMP_DIR = "canary-scan-tmp"
-EMBEDDED_DIR = "canary-scan-embedded"
 
 
 class Severity(str, Enum):
@@ -153,11 +152,9 @@ CATEGORY_INFO = {
     "embedded_object": "Embedded OLE/activeX object that could execute",
     "metadata_unique": "Metadata field containing a likely per-recipient unique value",
     "metadata_pii": "Metadata field containing PII (author, GPS, serial)",
-    "hidden_text": "Hidden text layer or optional-content layer in document",
     "steg_carrier": "File is a steganography carrier (payload may be present)",
     "steg_payload": "Steganographic payload extracted (password cracked)",
     "unique_fingerprint": "Near-duplicate files differ by a fingerprint value",
-    "mtime_anomaly": "Modification time is anomalous relative to peers",
     "suspicious_metadata_field": "Non-standard or unusual metadata field",
     "formula_injection": "CSV/spreadsheet formula that could execute on open",
     "external_entity": "XML external entity or XSLT external reference (XXE)",
@@ -167,6 +164,7 @@ CATEGORY_INFO = {
     "archive_nested": "Archive contains nested archive requiring recursion",
     "no_bucket_check": "No bucket-specific canary check defined for this file type",
     "inventory": "File identified and inventoried during initial scan",
+    "scan_error": "Scanner encountered an error while inspecting this file",
     "form_field": "PDF contains interactive form fields",
     "watermark": "PDF contains optional content groups / watermark layers",
     "incremental_update": "PDF contains incremental update (potential hidden content or history)",
@@ -185,8 +183,15 @@ CANARYTOKEN_PATH_PATTERNS: tuple[str, ...] = (
     "/QXUGUTAENT",  # Thinkst Canarytokens (legacy path layout)
 )
 
+CANARYTOKEN_DOMAINS: tuple[str, ...] = (
+    "canarytokens.com",
+    "canarytokens.org",
+    "canarytokens.net",
+)
+
 
 DEPS: dict[str, tuple[str, str, str, str]] = {
+    "file": ("required", "[apt|rpm|apk] file", "file", "MIME type and magic-byte file identification"),
     "exiftool": ("required", "[apt|rpm|apk] libimage-exiftool-perl", "exiftool", "Metadata extraction and analysis"),
     "qpdf": ("required", "[apt|rpm|apk] qpdf", "qpdf", "PDF structure analysis and linearization checks"),
     "pdfimages": ("required", "[apt|rpm|apk] poppler-utils", "pdfimages", "Extract raster images from PDF"),
@@ -199,11 +204,10 @@ DEPS: dict[str, tuple[str, str, str, str]] = {
     "compare": ("optional", "[apt|rpm|apk] imagemagick", "compare", "Image pixel comparison and diffing"),
     "steghide": ("optional", "[apt|rpm] steghide", "steghide", "Steganographic analysis for JPEG/BMP images"),
     "stegseek": ("optional", "[apt] stegseek", "stegseek", "Fast brute-force steganography passphrase cracker"),
-    "peepdf": ("optional", "[pip] peepdf-3", "peepdf", "Deep interactive PDF file analysis"),
     "pngcheck": ("optional", "[apt|rpm] pngcheck", "pngcheck", "PNG file structure validation and integrity check"),
     "jq": ("optional", "[apt|rpm|apk] jq", "jq", "JSON command line processor"),
-    "extract_msg": ("optional", "[pip] extract_msg", "extract_msg", "Parse Outlook .msg email files"),
-    "liblnk-python": ("optional", "[pip] liblnk-python", "liblnk-python", "Parse Windows shortcut (.lnk) files"),
+    "extract_msg": ("required", "[pip] extract_msg", "extract_msg", "Parse Outlook .msg email files"),
+    "liblnk-python": ("required", "[pip] liblnk-python", "liblnk-python", "Parse Windows shortcut (.lnk) files"),
     "pdfid": ("bundled", "[bundled] pdfid.py", "pdfid.py", "Scan PDF files for active elements and keywords"),
     "pdf-parser": (
         "bundled",
@@ -223,6 +227,7 @@ SPECIALIZED_DEPS: dict[str, tuple[str, str, str, str]] = {
 }
 
 PACKAGE_MAPPINGS = {
+    "file": {"apt": "file", "rpm": "file", "apk": "file"},
     "libimage-exiftool-perl": {
         "apt": "libimage-exiftool-perl",
         "rpm": "perl-Image-ExifTool",
@@ -231,8 +236,6 @@ PACKAGE_MAPPINGS = {
     "qpdf": {"apt": "qpdf", "rpm": "qpdf", "apk": "qpdf"},
     "poppler-utils": {"apt": "poppler-utils", "rpm": "poppler-utils", "apk": "poppler-utils"},
     "mupdf-tools": {"apt": "mupdf-tools", "rpm": "mupdf", "apk": "mupdf"},
-    "ripgrep": {"apt": "ripgrep", "rpm": "ripgrep", "apk": "ripgrep"},
-    "unzip": {"apt": "unzip", "rpm": "unzip", "apk": "unzip"},
     "p7zip-full": {"apt": "p7zip-full", "rpm": "7zip", "apk": "7zip"},
     "unrar": {"apt": "unrar", "rpm": "unrar", "apk": "[build] build from source"},
     "imagemagick": {"apt": "imagemagick", "rpm": "ImageMagick", "apk": "imagemagick"},

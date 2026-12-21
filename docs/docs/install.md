@@ -34,7 +34,7 @@ docker run --rm --network=none \
 
 ## Python package (Alternative)
 
-Install via `pipx` (keeps canary-scan isolated from your system Python):
+Requires **Python 3.12+**. Install via `pipx` (keeps canary-scan isolated from your system Python):
 
 ```bash
 pipx install canary-scan
@@ -93,8 +93,9 @@ sudo apt install file libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
 | `stegseek` | [GitHub release](https://github.com/RickdeJager/stegseek/releases) | stego | Brute-force steganography cracker (opt-in, amd64) |
 | `pngcheck` | `pngcheck` | stego | PNG chunk structure audit |
 | `jq` | `jq` | User-facing | Filter/format JSONL output |
-| `extract_msg` | `pip install extract_msg` | remote-refs | Outlook `.msg` parsing (included in core Python deps) |
-| `liblnk-python` | `pip install liblnk-python` | remote-refs | Windows `.lnk` shortcut parsing (included in core Python deps) |
+
+!!! note "Bundled core Python dependencies"
+    `extract_msg` (Outlook `.msg` parsing), `liblnk-python` (Windows `.lnk` parsing), and `oletools` (`olevba`/`oleobj`/`rtfobj`) are installed automatically as core Python dependencies and are checked as `required` by `canary-scan deps`.
 
 Install all optional tools:
 

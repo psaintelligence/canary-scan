@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -41,7 +42,7 @@ def ensure_fixtures():
     gen_script = Path(__file__).parent / "generate_fixtures.py"
     if gen_script.exists():
         subprocess.run(
-            ["python3", str(gen_script), str(FIXTURES_DIR)],
+            [sys.executable, str(gen_script), str(FIXTURES_DIR)],
             capture_output=True,
             timeout=60,
         )

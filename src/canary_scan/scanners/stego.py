@@ -8,7 +8,7 @@ from pathlib import Path
 
 from canary_scan.lib.config import Bucket, Severity
 from canary_scan.lib.io import write_jsonl
-from canary_scan.lib.models import FileRecord, Finding, make_info_finding
+from canary_scan.lib.models import FileRecord, Finding, make_error_finding
 from canary_scan.lib.runners import RunLogger, safe_subprocess
 
 STEGHIDE_EXTS = {".jpg", ".jpeg", ".bmp", ".wav", ".au"}
@@ -20,7 +20,7 @@ def _process_stego_record(rec: FileRecord, logger: RunLogger, crack_steg: str | 
         return scan_image(rec, logger, crack_steg)
     except Exception as e:
         logger.log(f"Stage stego: error on {rec.path}: {e}")
-        return [make_info_finding(rec, "stego", f"stego stage error: {e}")]
+        return [make_error_finding(rec, "stego", f"stego stage error: {e}")]
 
 
 def run(
@@ -111,7 +111,7 @@ def scan_image(rec: FileRecord, logger: RunLogger, crack_steg: str | None) -> li
                     )
     elif ext == ".png":
         result = safe_subprocess(["pngcheck", "--", rec.path], logger=logger, timeout=30)
-        if result.returncode not in (0, 127):
+        if not result.timed_out and not result.file_not_found and result.returncode != 0:
             findings.append(
                 Finding.from_file_record(
                     rec,

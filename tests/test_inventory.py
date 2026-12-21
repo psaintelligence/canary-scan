@@ -26,7 +26,9 @@ def test_inventory_runs(fixtures_dir, tmp_path):
     assert any("csv_formula_injection.csv" in p for p in paths)
     assert any("html_beacon.html" in p for p in paths)
 
+    inv_records = outdir / "canary-scan-inventory-records.json"
     inv_path = outdir / "canary-scan-inventory.json"
+    assert inv_records.exists()
     assert inv_path.exists()
 
     logger.close()

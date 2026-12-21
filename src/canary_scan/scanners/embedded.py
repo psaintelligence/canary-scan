@@ -6,12 +6,13 @@ import hashlib
 import shutil
 import stat
 import zipfile
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from canary_scan.lib.config import Bucket, Severity
 from canary_scan.lib.io import write_jsonl
-from canary_scan.lib.models import FileRecord, Finding, make_info_finding
+from canary_scan.lib.models import FileRecord, Finding, make_error_finding
 from canary_scan.lib.runners import RunLogger, resolve_tool_cmd, safe_subprocess
 
 MAX_ARCHIVE_MEMBERS = 1000
@@ -46,7 +47,7 @@ def _process_embedded_record(rec: FileRecord, extract_dir: Path, logger: RunLogg
         return route(rec, bucket, extract_dir, logger)
     except Exception as e:
         logger.log(f"Stage embedded: error on {rec.path}: {e}")
-        return [make_info_finding(rec, "embedded", f"embedded stage error: {e}")]
+        return [make_error_finding(rec, "embedded", f"embedded stage error: {e}")]
 
 
 def run(
@@ -107,8 +108,6 @@ def route(rec: FileRecord, bucket: Bucket, extract_dir: Path, logger: RunLogger)
 
 def d_pdf(rec: FileRecord, extract_dir: Path, logger: RunLogger) -> list[Finding]:
     findings: list[Finding] = []
-    file_extract_dir = _file_extract_subdir(extract_dir, rec)
-    file_extract_dir.mkdir(parents=True, exist_ok=True)
     result = safe_subprocess(
         ["pdfimages", "-list", "--", rec.path],
         logger=logger,
@@ -116,7 +115,10 @@ def d_pdf(rec: FileRecord, extract_dir: Path, logger: RunLogger) -> list[Finding
     )
     if result.returncode == 0 and result.stdout.strip():
         lines = result.stdout.strip().splitlines()
-        if len(lines) > 1:
+        # pdfimages -list always emits 2 header lines even when a PDF contains 0 images.
+        if len(lines) > 2:
+            file_extract_dir = _file_extract_subdir(extract_dir, rec)
+            file_extract_dir.mkdir(parents=True, exist_ok=True)
             result2 = safe_subprocess(
                 ["pdfimages", "-all", "--", rec.path, str(file_extract_dir / "img")],
                 logger=logger,
@@ -183,6 +185,9 @@ def d_ooxml(rec: FileRecord, extract_dir: Path, logger: RunLogger) -> list[Findi
                     break
                 if info.is_dir() or stat.S_ISLNK(info.external_attr >> 16):
                     continue
+                if info.flag_bits & 0x1:
+                    logger.log(f"Stage embedded: skipping encrypted OOXML member {info.filename} in {rec.path}")
+                    continue
                 name = info.filename
                 if any(k in name.lower() for k in ("oleobject", "activex", "embeddings", "vbaproject", "embed")):
                     remaining = MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_bytes
@@ -195,7 +200,11 @@ def d_ooxml(rec: FileRecord, extract_dir: Path, logger: RunLogger) -> list[Findi
                     if info.file_size > limit:
                         logger.log(f"Stage embedded: skipping oversized OOXML member {name} in {rec.path}")
                         continue
-                    data = _read_zip_member_bounded(z, info, limit)
+                    try:
+                        data = _read_zip_member_bounded(z, info, limit)
+                    except (RuntimeError, zipfile.BadZipFile, zlib.error, OSError) as e:
+                        logger.log(f"Stage embedded: failed reading OOXML member {name} in {rec.path}: {e}")
+                        continue
                     if data is None:
                         logger.log(f"Stage embedded: skipping oversized OOXML member {name} in {rec.path}")
                         continue
@@ -220,7 +229,7 @@ def d_ooxml(rec: FileRecord, extract_dir: Path, logger: RunLogger) -> list[Findi
                             extras={"extracted_path": str(target), "sha256": sha, "size": len(data)},
                         )
                     )
-    except (zipfile.BadZipFile, OSError) as e:
+    except (zipfile.BadZipFile, OSError, RuntimeError, zlib.error) as e:
         logger.log(f"Error extracting OOXML embedded objects from {rec.path}: {e}")
     return findings
 

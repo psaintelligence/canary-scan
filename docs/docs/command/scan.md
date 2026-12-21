@@ -55,6 +55,7 @@ canary-scan scan /mnt/datasource --force
 | `--enable-specialized` | flag | off | Enable Tier 3 specialised file types: audio, video, fonts, DICOM, OneNote. Requires `canary-scan[specialized]`. |
 | `--allowlist` | `PATH` | — | Path to a JSON or plain-text allowlist file. Matching findings are suppressed. |
 | `--denylist` | `PATH` | — | Path to a JSON or plain-text denylist file. Matching indicators are force-flagged. |
+| `--canary-patterns` | `PATH` | — | Path to a JSON or plain-text file of custom canarytoken path/domain patterns. |
 | `--verbose` / `--quiet` | flag | off | Increase or reduce console output verbosity. |
 
 ## Pipeline stages run

@@ -45,6 +45,13 @@ def report(
     )
 
 
+def _severity_rank(sev: str) -> int:
+    try:
+        return SEVERITY_RANK.get(Severity(sev), 0)
+    except ValueError:
+        return 0
+
+
 def run_report_logic(
     outdir: Path,
     fmt: str,
@@ -53,10 +60,21 @@ def run_report_logic(
     allowlist: Path | None = None,
     denylist: Path | None = None,
 ) -> dict[str, int]:
+    from rich.console import Console
+
     all_findings: list[Finding] = []
+    found_any_artefact = False
     for stage in ("inventory", "metadata", "remote-refs", "embedded", "stego", "uniqueness"):
         artefact = outdir / STAGE_ARTEFACTS[stage]
+        if artefact.exists():
+            found_any_artefact = True
         all_findings.extend(read_jsonl(artefact))
+
+    if not found_any_artefact:
+        Console(stderr=True).print(
+            f"[bold yellow]WARNING:[/bold yellow] No stage artefacts found in {outdir}. "
+            "Run `canary-scan scan` first or check --outdir."
+        )
 
     # Deduplicate findings
     deduped = _deduplicate_findings(all_findings)
@@ -80,8 +98,8 @@ def _deduplicate_findings(findings: list[Finding]) -> list[Finding]:
         key = (f.file, f.category, f.subcategory, f.evidence)
         if key in seen:
             existing = seen[key]
-            existing_rank = SEVERITY_RANK.get(Severity(existing.severity), 0)
-            new_rank = SEVERITY_RANK.get(Severity(f.severity), 0)
+            existing_rank = _severity_rank(existing.severity)
+            new_rank = _severity_rank(f.severity)
             if new_rank > existing_rank or (new_rank == existing_rank and f.confidence > existing.confidence):
                 seen[key] = f
         else:
@@ -90,8 +108,8 @@ def _deduplicate_findings(findings: list[Finding]) -> list[Finding]:
 
 
 def _filter_by_severity(findings: list[Finding], threshold: str) -> list[Finding]:
-    threshold_rank = SEVERITY_RANK.get(Severity(threshold), 0)
-    return [f for f in findings if SEVERITY_RANK.get(Severity(f.severity), 0) >= threshold_rank]
+    threshold_rank = _severity_rank(threshold)
+    return [f for f in findings if _severity_rank(f.severity) >= threshold_rank]
 
 
 def print_report_summary(findings: list[Finding], outdir: Path, counts: dict[str, int]) -> None:
@@ -143,7 +161,7 @@ def print_report_summary(findings: list[Finding], outdir: Path, counts: dict[str
     # Sort groups by severity rank (critical down to info), then category
     def sort_key(item):
         sev, cat = item[0]
-        rank = SEVERITY_RANK.get(Severity(sev), 0)
+        rank = _severity_rank(sev)
         return (-rank, cat)
 
     sorted_groups = sorted(group_counts.items(), key=sort_key)

@@ -5,13 +5,15 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from canary_scan.lib.config import METADATA_CACHE_FILE, Severity
+from canary_scan.lib.config import METADATA_CACHE_FILE, Bucket, Severity
 from canary_scan.lib.io import write_jsonl
-from canary_scan.lib.models import FileRecord, Finding, make_info_finding
+from canary_scan.lib.models import FileRecord, Finding, make_error_finding
+from canary_scan.lib.pdf_inspect import extract_pdf_form_fields
 from canary_scan.lib.runners import RunLogger, safe_subprocess
 
 PII_FIELDS = {
@@ -52,6 +54,10 @@ SUSPICIOUS_FIELDS = {
 
 URL_PATTERN_FIELDS = {"CreatorTool", "Producer", "Software", "Formatter"}
 
+URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+FTP_RE = re.compile(r"ftp://[^\s\"'<>]+", re.IGNORECASE)
+UNC_RE = re.compile(r"\\\\[\w.-]+\\[\w.-]+")
+
 
 def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | None, list[Finding]]:
     try:
@@ -72,140 +78,71 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
         except json.JSONDecodeError:
             return rec.path, None, []
 
-        if rec.extension.lower() == ".pdf":
-            import re
-            import sys
-
-            pdf_result = safe_subprocess(
-                [sys.executable, "-m", "canary_scan.bundled.pdf_parser", "-s", "/FT", "--", rec.path],
-                logger=logger,
-                timeout=60,
-            )
-            if pdf_result.returncode == 0 and pdf_result.stdout.strip():
-                stdout = pdf_result.stdout
-                objects = re.split(r"(?m)^obj\s+", stdout)
-                form_fields = []
-
-                # PDF form-field object values are tightly bounded by the
-                # next PDF token boundary. The previous `(\S+)` alternative
-                # was greedy across whitespace-stripped tokens and could
-                # swallow trailing keys on the same line. Restrict the
-                # catch-all to a non-whitespace run that stops at `>>`,
-                # `/`, `(`, or `<`.
-                val_pattern = r"\s+(?:\((.*?)\)|<([^>]+)>|(\/[A-Za-z0-9_]+)|([^\s/><(]+))"
-                t_re = re.compile(r"/T" + val_pattern)
-                tu_re = re.compile(r"/TU" + val_pattern)
-                v_re = re.compile(r"/V" + val_pattern)
-                ft_re = re.compile(r"/FT" + val_pattern)
-
-                url_re = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
-                ftp_re = re.compile(r"ftp://[^\s\"'<>]+", re.IGNORECASE)
-                unc_re = re.compile(r"\\\\[\w.-]+\\[\w.-]+")
-
-                for obj in objects:
-                    if not obj.strip():
+        if rec.bucket == Bucket.PDF:
+            form_fields = extract_pdf_form_fields(rec.path)
+            for field_info in form_fields:
+                for name, key in (("name", "t"), ("tooltip", "tu"), ("value", "v")):
+                    txt = field_info.get(key)
+                    if not txt:
                         continue
-                    lines = obj.splitlines()
-                    header = lines[0].strip()
-
-                    ft_match = ft_re.search(obj)
-                    if not ft_match:
-                        continue
-
-                    # Safe extraction of the first non-None group
-                    ft_val = next((x for x in ft_match.groups() if x is not None), None)
-                    if not ft_val:
-                        continue
-
-                    t_val = None
-                    t_match = t_re.search(obj)
-                    if t_match:
-                        t_val = next((x for x in t_match.groups() if x is not None), None)
-
-                    tu_val = None
-                    tu_match = tu_re.search(obj)
-                    if tu_match:
-                        tu_val = next((x for x in tu_match.groups() if x is not None), None)
-
-                    v_val = None
-                    v_match = v_re.search(obj)
-                    if v_match:
-                        v_val = next((x for x in v_match.groups() if x is not None), None)
-
-                    field_info = {
-                        "obj": header,
-                        "ft": ft_val,
-                    }
-                    if t_val is not None:
-                        field_info["t"] = t_val
-                    if tu_val is not None:
-                        field_info["tu"] = tu_val
-                    if v_val is not None:
-                        field_info["v"] = v_val
-
-                    form_fields.append(field_info)
-
-                    for name, txt in [("name", t_val), ("tooltip", tu_val), ("value", v_val)]:
-                        if txt:
-                            txt_str = str(txt)
-                            for url in url_re.findall(txt_str):
-                                findings.append(
-                                    Finding.from_file_record(
-                                        rec,
-                                        stage="metadata",
-                                        category="active_url",
-                                        subcategory=f"pdf_form_{name}",
-                                        finding=f"PDF Form field {name} contains remote URL: {url}",
-                                        evidence=url,
-                                        tool="pdf-parser",
-                                        severity=Severity.CRITICAL,
-                                        confidence=0.95,
-                                    )
-                                )
-                            for ftp in ftp_re.findall(txt_str):
-                                findings.append(
-                                    Finding.from_file_record(
-                                        rec,
-                                        stage="metadata",
-                                        category="active_url",
-                                        subcategory=f"pdf_form_{name}_ftp",
-                                        finding=f"PDF Form field {name} contains remote FTP: {ftp}",
-                                        evidence=ftp,
-                                        tool="pdf-parser",
-                                        severity=Severity.CRITICAL,
-                                        confidence=0.95,
-                                    )
-                                )
-                            for unc in unc_re.findall(txt_str):
-                                findings.append(
-                                    Finding.from_file_record(
-                                        rec,
-                                        stage="metadata",
-                                        category="active_url",
-                                        subcategory=f"pdf_form_{name}_unc",
-                                        finding=f"PDF Form field {name} contains remote UNC: {unc}",
-                                        evidence=unc,
-                                        tool="pdf-parser",
-                                        severity=Severity.CRITICAL,
-                                        confidence=0.95,
-                                    )
-                                )
-
-                if form_fields:
-                    fields["FormFields"] = form_fields
-                    findings.append(
-                        Finding.from_file_record(
-                            rec,
-                            stage="metadata",
-                            category="form_field",
-                            subcategory="pdf_form",
-                            finding=f"PDF contains {len(form_fields)} interactive form fields",
-                            evidence=f"FormFields count: {len(form_fields)}",
-                            tool="pdf-parser",
-                            severity=Severity.MEDIUM,
-                            confidence=0.8,
+                    for url in URL_RE.findall(txt):
+                        findings.append(
+                            Finding.from_file_record(
+                                rec,
+                                stage="metadata",
+                                category="active_url",
+                                subcategory=f"pdf_form_{name}",
+                                finding=f"PDF Form field {name} contains remote URL: {url}",
+                                evidence=url,
+                                tool="pdf-parser",
+                                severity=Severity.CRITICAL,
+                                confidence=0.95,
+                            )
                         )
+                    for ftp in FTP_RE.findall(txt):
+                        findings.append(
+                            Finding.from_file_record(
+                                rec,
+                                stage="metadata",
+                                category="active_url",
+                                subcategory=f"pdf_form_{name}_ftp",
+                                finding=f"PDF Form field {name} contains remote FTP: {ftp}",
+                                evidence=ftp,
+                                tool="pdf-parser",
+                                severity=Severity.CRITICAL,
+                                confidence=0.95,
+                            )
+                        )
+                    for unc in UNC_RE.findall(txt):
+                        findings.append(
+                            Finding.from_file_record(
+                                rec,
+                                stage="metadata",
+                                category="active_url",
+                                subcategory=f"pdf_form_{name}_unc",
+                                finding=f"PDF Form field {name} contains remote UNC: {unc}",
+                                evidence=unc,
+                                tool="pdf-parser",
+                                severity=Severity.CRITICAL,
+                                confidence=0.95,
+                            )
+                        )
+
+            if form_fields:
+                fields["FormFields"] = form_fields
+                findings.append(
+                    Finding.from_file_record(
+                        rec,
+                        stage="metadata",
+                        category="form_field",
+                        subcategory="pdf_form",
+                        finding=f"PDF contains {len(form_fields)} interactive form fields",
+                        evidence=f"FormFields count: {len(form_fields)}",
+                        tool="pdf-parser",
+                        severity=Severity.MEDIUM,
+                        confidence=0.8,
                     )
+                )
 
         for key, value in fields.items():
             base_key = key.split(":", 1)[-1]
@@ -237,9 +174,13 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
                         confidence=0.7,
                     )
                 )
-            val_str = str(value).lower()
-            if "http://" in val_str or "https://" in val_str:
-                if base_key in URL_PATTERN_FIELDS:
+            if key == "SourceFile" or key == "FormFields" or key.startswith("File:"):
+                continue
+            val_raw = str(value)
+            sev_url = Severity.HIGH if base_key in URL_PATTERN_FIELDS else Severity.MEDIUM
+            for url in URL_RE.findall(val_raw):
+                cleaned = url.strip().rstrip(").,;\"'")
+                if cleaned:
                     findings.append(
                         Finding.from_file_record(
                             rec,
@@ -247,16 +188,46 @@ def _process_record(rec: FileRecord, logger: RunLogger) -> tuple[str, dict | Non
                             category="active_url",
                             subcategory=base_key.lower(),
                             finding=f"Metadata field {key} contains a URL",
-                            evidence=str(value)[:500],
+                            evidence=cleaned,
                             tool="exiftool",
-                            severity=Severity.HIGH,
+                            severity=sev_url,
                             confidence=0.7,
                         )
                     )
+            for ftp in FTP_RE.findall(val_raw):
+                cleaned = ftp.strip().rstrip(").,;\"'")
+                if cleaned:
+                    findings.append(
+                        Finding.from_file_record(
+                            rec,
+                            stage="metadata",
+                            category="active_url",
+                            subcategory=base_key.lower(),
+                            finding=f"Metadata field {key} contains an FTP URL",
+                            evidence=cleaned,
+                            tool="exiftool",
+                            severity=sev_url,
+                            confidence=0.7,
+                        )
+                    )
+            for unc in UNC_RE.findall(val_raw):
+                findings.append(
+                    Finding.from_file_record(
+                        rec,
+                        stage="metadata",
+                        category="active_url",
+                        subcategory=base_key.lower(),
+                        finding=f"Metadata field {key} contains a UNC path",
+                        evidence=unc,
+                        tool="exiftool",
+                        severity=Severity.HIGH,
+                        confidence=0.9,
+                    )
+                )
         return rec.path, fields, findings
     except Exception as e:
         logger.log(f"Stage metadata: error on {rec.path}: {e}")
-        return rec.path, None, [make_info_finding(rec, "metadata", f"metadata stage error: {e}")]
+        return rec.path, None, [make_error_finding(rec, "metadata", f"metadata stage error: {e}")]
 
 
 def _save_metadata_cache(metadata_map: dict[str, dict], outdir: Path) -> None:

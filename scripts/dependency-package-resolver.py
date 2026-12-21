@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Verify that system package names resolve across apt, rpm (dnf/yum), and apk package managers."""
 
-import sys
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 # Add src/ to sys.path
@@ -83,24 +84,25 @@ def query_packages_in_docker(mgr_type: str, pkgs: list[str]) -> dict[str, bool]:
     """Query all package names inside a Docker container for a given distro."""
     results = {}
     
+    quoted_pkgs = " ".join(shlex.quote(p) for p in pkgs)
     # We choose standard official containers for validation
     if mgr_type == "apk":
         # Alpine Linux
         cmd = [
             "docker", "run", "--rm", "alpine:latest",
-            "sh", "-c", f"apk update >/dev/null && for pkg in {' '.join(pkgs)}; do apk search -q \"$pkg\" | grep -qx \"$pkg\" && echo \"$pkg:OK\" || echo \"$pkg:FAIL\"; done"
+            "sh", "-c", f"apk update >/dev/null && for pkg in {quoted_pkgs}; do apk search -q \"$pkg\" | grep -qx \"$pkg\" && echo \"$pkg:OK\" || echo \"$pkg:FAIL\"; done"
         ]
     elif mgr_type == "apt":
         # Ubuntu Linux
         cmd = [
             "docker", "run", "--rm", "ubuntu:latest",
-            "sh", "-c", f"apt-get update >/dev/null 2>&1 && for pkg in {' '.join(pkgs)}; do apt-cache show \"$pkg\" >/dev/null 2>&1 && echo \"$pkg:OK\" || echo \"$pkg:FAIL\"; done"
+            "sh", "-c", f"apt-get update >/dev/null 2>&1 && for pkg in {quoted_pkgs}; do apt-cache show \"$pkg\" >/dev/null 2>&1 && echo \"$pkg:OK\" || echo \"$pkg:FAIL\"; done"
         ]
     elif mgr_type == "rpm":
         # Fedora Linux (rpm-based with dnf)
         cmd = [
             "docker", "run", "--rm", "fedora:latest",
-            "sh", "-c", f"dnf makecache >/dev/null && for pkg in {' '.join(pkgs)}; do dnf info -q \"$pkg\" >/dev/null 2>&1 && echo \"$pkg:OK\" || echo \"$pkg:FAIL\"; done"
+            "sh", "-c", f"dnf makecache >/dev/null && for pkg in {quoted_pkgs}; do dnf info -q \"$pkg\" >/dev/null 2>&1 && echo \"$pkg:OK\" || echo \"$pkg:FAIL\"; done"
         ]
     else:
         return {}
@@ -132,7 +134,7 @@ def main():
 
     for name, (tier, hint, binary, purpose) in all_deps.items():
         tag, val = parse_hint(hint)
-        if tag in ("apt|rpm|apk", "apt|rpm"):
+        if tag in ("apt|rpm|apk", "apt|rpm", "apt"):
             sys_deps.add(val)
 
     # 2. Static validation: verify mappings exist

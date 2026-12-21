@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from rich.console import Console
 
 from canary_scan.lib.config import (
+    INVENTORY_RECORDS_FILE,
     LOG_FILE,
     METADATA_CACHE_FILE,
     STAGE_ARTEFACTS,
@@ -17,7 +18,7 @@ from canary_scan.lib.config import (
     STAGE_NAMES,
     STAGE_SHORT_NAMES,
 )
-from canary_scan.lib.io import read_jsonl
+from canary_scan.lib.io import read_file_records, read_jsonl
 from canary_scan.lib.models import FileRecord
 from canary_scan.lib.runners import RunLogger
 from canary_scan.lib.state import StateManager
@@ -81,6 +82,10 @@ class StageRegistry:
 
 
 def _load_inventory(outdir: Path, logger: RunLogger | None = None) -> list[FileRecord]:
+    records_path = outdir / INVENTORY_RECORDS_FILE
+    if records_path.exists():
+        return read_file_records(records_path)
+    # Fallback for legacy outdirs where inventory records were stored in Finding.extras
     path = outdir / STAGE_ARTEFACTS["inventory"]
     if not path.exists():
         return []
@@ -180,6 +185,7 @@ class RemoteRefsStage(Stage):
             ctx.args.get("max_archive_depth", 3),
             ctx.args.get("enable_specialized", False),
             keep_tmp=ctx.args.get("keep_tmp", False),
+            canary_patterns=ctx.args.get("canary_patterns"),
         )
 
 
@@ -280,6 +286,7 @@ def run_pipeline(
     allowlist: Path | None = None,
     denylist: Path | None = None,
     verbose: bool = False,
+    canary_patterns: Path | None = None,
 ) -> int:
     any_error = False
     exit_code = 0
@@ -308,6 +315,7 @@ def run_pipeline(
                 "min_cluster_size": min_cluster_size,
                 "allowlist": allowlist,
                 "denylist": denylist,
+                "canary_patterns": canary_patterns,
             },
         )
 

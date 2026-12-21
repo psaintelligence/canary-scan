@@ -186,10 +186,11 @@ The `canary-scan-state.json` file maintains an append-only `runs[]` array record
 
 ```
 .canary-scan/
-  canary-scan-inventory.json        # inventory stage
-  canary-scan-metadata.json         # metadata stage findings
-  canary-scan-metadata-cache.json   # persisted raw metadata for --resume / uniqueness stage
-  canary-scan-remote-refs.json      # remote-refs stage
+  canary-scan-inventory-records.json # raw FileRecord inventory used by downstream stages
+  canary-scan-inventory.json         # inventory stage findings (no_bucket_check)
+  canary-scan-metadata.json          # metadata stage findings
+  canary-scan-metadata-cache.json    # persisted raw metadata for --resume / uniqueness stage
+  canary-scan-remote-refs.json       # remote-refs stage (includes file://, dns://, ms-officecmd://)
   canary-scan-embedded.json         # embedded stage
   canary-scan-embedded/             # extracted embedded objects (only kept with --keep-tmp)
   canary-scan-extract/              # extracted nested archives (only kept with --keep-tmp)

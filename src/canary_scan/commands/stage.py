@@ -39,6 +39,9 @@ def stage(
     enable_specialized: bool = typer.Option(False, "--enable-specialized"),
     allowlist: Path | None = typer.Option(None, "--allowlist", help="Path to JSON or text allowlist rules."),
     denylist: Path | None = typer.Option(None, "--denylist", help="Path to JSON or text denylist rules."),
+    canary_patterns: Path | None = typer.Option(
+        None, "--canary-patterns", help="Path to JSON or text custom canarytoken patterns."
+    ),
     verbose: bool = typer.Option(False, "--verbose/--quiet"),
 ) -> None:
     """
@@ -73,4 +76,5 @@ def stage(
         allowlist=allowlist,
         denylist=denylist,
         verbose=verbose,
+        canary_patterns=canary_patterns,
     )

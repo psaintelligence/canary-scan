@@ -1,7 +1,7 @@
 # Project
 
 [![python](https://img.shields.io/pypi/pyversions/canary-scan.svg)](https://github.com/psaintelligence/canary-scan/)
-[![license](https://img.shields.io/github/license/psaintelligence/canary-scan.svg)](https://github.com/psaintelligence/canary-scan)
+[![license](https://img.shields.io/badge/license-Apache--2.0-green.svg)](https://github.com/psaintelligence/canary-scan/blob/main/LICENSE)
 
 ## Project Links
 

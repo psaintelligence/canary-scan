@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import sys
@@ -29,8 +30,19 @@ BENIGN_DOMAINS = {
     "xml.org",
 }
 
+URL_BEARING_CATEGORIES = ("active_url", "tracking_pixel", "external_entity", "hyperlink")
+CALIBRATION_CATEGORIES = ("active_url", "tracking_pixel")
+
 SEVERITY_RANK_ORDER = ["critical", "high", "medium", "low", "info"]
 SEVERITY_SORT_KEY = {s: i for i, s in enumerate(SEVERITY_RANK_ORDER)}
+
+
+def _is_url_finding(f: Finding) -> bool:
+    return f.category in URL_BEARING_CATEGORIES or (f.category == "javascript" and f.subcategory == "script_src")
+
+
+def _is_metadata_finding(f: Finding) -> bool:
+    return f.stage == "metadata" or f.category.startswith("metadata_") or f.category == "suspicious_metadata_field"
 
 
 def _get_domain(url: str) -> str:
@@ -93,9 +105,12 @@ class FilterEngine:
                 with open(path, encoding="utf-8") as f:
                     data = json.load(f)
                 if isinstance(data, dict):
-                    domains = set(data.get("domains", []))
+                    domains = {str(d).strip().lower() for d in data.get("domains", []) if str(d).strip()}
                     urls = set(data.get("urls", []))
-                    metadata = data.get("metadata", {})
+                    raw_metadata = data.get("metadata", {})
+                    metadata = (
+                        {str(k).lower(): v for k, v in raw_metadata.items()} if isinstance(raw_metadata, dict) else {}
+                    )
                     files = set(data.get("files", []))
 
                     if is_allow:
@@ -109,10 +124,11 @@ class FilterEngine:
                         self.denylist_metadata.update(metadata)
                         self.denylist_files.update(files)
                 elif isinstance(data, list):
+                    norm_domains = {str(d).strip().lower() for d in data if str(d).strip()}
                     if is_allow:
-                        self.allowlist_domains.update(data)
+                        self.allowlist_domains.update(norm_domains)
                     else:
-                        self.denylist_domains.update(data)
+                        self.denylist_domains.update(norm_domains)
                 else:
                     msg = f"WARNING: unsupported JSON structure in {rule_kind} file {path}: expected object or array"
                     logger.warning(msg)
@@ -123,9 +139,9 @@ class FilterEngine:
                         line = line.strip()
                         if line and not line.startswith("#"):
                             if is_allow:
-                                self.allowlist_domains.add(line)
+                                self.allowlist_domains.add(line.lower())
                             else:
-                                self.denylist_domains.add(line)
+                                self.denylist_domains.add(line.lower())
         except Exception as e:
             msg = f"WARNING: failed to load {rule_kind} file {path}: {e}"
             logger.warning(msg)
@@ -138,24 +154,30 @@ class FilterEngine:
 
         for f in findings:
             all_files.add(f.file)
-            if f.category in ("active_url", "tracking_pixel") and f.evidence:
+            if f.category in CALIBRATION_CATEGORIES and f.evidence:
                 domain = _get_domain(f.evidence)
-                domain_to_files[domain].add(f.file)
+                if domain:
+                    domain_to_files[domain].add(f.file)
 
         evaluated: list[Finding] = []
 
-        for f in findings:
+        for orig in findings:
+            f = copy.copy(orig)
+            is_url = _is_url_finding(f)
+            is_meta = _is_metadata_finding(f)
+            sub = f.subcategory.lower()
+            domain = _get_domain(f.evidence) if (is_url and f.evidence) else ""
+
             # 1. Allowlist suppression
             if f.file in self.allowlist_files:
                 continue
-            if f.category in ("active_url", "tracking_pixel") and f.evidence:
+            if is_url and f.evidence:
                 if f.evidence in self.allowlist_urls:
                     continue
-                domain = _get_domain(f.evidence)
-                if _domain_match(domain, self.allowlist_domains):
+                if domain and _domain_match(domain, self.allowlist_domains):
                     continue
-            if f.category.startswith("metadata_") and f.subcategory in self.allowlist_metadata:
-                allowed_vals = self.allowlist_metadata[f.subcategory]
+            if is_meta and sub in self.allowlist_metadata:
+                allowed_vals = self.allowlist_metadata[sub]
                 if any(val in f.evidence for val in allowed_vals):
                     continue
 
@@ -163,15 +185,11 @@ class FilterEngine:
             is_denied = False
             if f.file in self.denylist_files:
                 is_denied = True
-            elif f.category in ("active_url", "tracking_pixel") and f.evidence:
-                if f.evidence in self.denylist_urls:
+            elif is_url and f.evidence:
+                if f.evidence in self.denylist_urls or (domain and _domain_match(domain, self.denylist_domains)):
                     is_denied = True
-                else:
-                    domain = _get_domain(f.evidence)
-                    if _domain_match(domain, self.denylist_domains):
-                        is_denied = True
-            elif f.category.startswith("metadata_") and f.subcategory in self.denylist_metadata:
-                denied_vals = self.denylist_metadata[f.subcategory]
+            elif is_meta and sub in self.denylist_metadata:
+                denied_vals = self.denylist_metadata[sub]
                 if any(val in f.evidence for val in denied_vals):
                     is_denied = True
 
@@ -182,8 +200,7 @@ class FilterEngine:
                 continue
 
             # 3. Severity Calibration and Uniqueness Heuristics
-            if f.category in ("active_url", "tracking_pixel") and f.evidence:
-                domain = _get_domain(f.evidence)
+            if f.category in CALIBRATION_CATEGORIES and f.evidence and domain:
                 # Check for standard benign domains
                 if _domain_match(domain, BENIGN_DOMAINS):
                     f.severity = Severity.INFO.value

@@ -26,29 +26,11 @@ def make_rec(filepath, bucket):
 
 def test_pdf_signature_detection(tmp_path):
     pdf_path = tmp_path / "signed.pdf"
-    pdf_path.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    pdf_path.write_bytes(b"%PDF-1.4\n5 0 obj\n  << /Type /Sig /Filter /Adobe.PPKLite >>\nendobj\n%%EOF\n")
 
     rec = make_rec(pdf_path, Bucket.PDF)
     logger = RunLogger(tmp_path / "test.log")
-
-    # We mock pdf_parser subprocess run to return /Sig
-    from canary_scan.lib.runners import subprocess
-
-    original_run = subprocess.run
-
-    def mock_run(args, **kwargs):
-        if any("pdf_parser" in str(arg) for arg in args):
-            res = MagicMock()
-            res.returncode = 0
-            if "/Sig" in args:
-                res.stdout = "obj 5 0\n  << /Type /Sig >>\n"
-            else:
-                res.stdout = ""
-            return res
-        return original_run(args, **kwargs)
-
-    with patch("canary_scan.lib.runners.subprocess.run", side_effect=mock_run):
-        findings = c_pdf(rec, logger)
+    findings = c_pdf(rec, logger)
 
     sigs = [f for f in findings if f.subcategory == "pdf_signature"]
     assert len(sigs) == 1

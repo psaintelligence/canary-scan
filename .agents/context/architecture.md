@@ -6,10 +6,10 @@ Guidance for AI coding agents working in the `canary-scan` repository.
 
 ## Documentation Hierarchy
 
-1. **`.agent/README.md`** — Agent index, active rules, skills, workflows, and project spec.
-2. **`.agent/rules/*.md`** — Hard constraints (must always be obeyed).
-3. **`.agent/context/*.md`** — Project context and architectural rationale (this file).
-4. **`.agent/workflows/*.md`** — Step-by-step procedures for common tasks.
+1. **`.agents/README.md`** — Agent index, active rules, skills, workflows, and project spec.
+2. **`.agents/rules/*.md`** — Hard constraints (must always be obeyed).
+3. **`.agents/context/*.md`** — Project context and architectural rationale (this file).
+4. **`.agents/workflows/*.md`** — Step-by-step procedures for common tasks.
 5. **`README.md`** (project root) — Human-readable overview and setup.
 
 When documentation conflicts, rules > context > workflows > project README.
@@ -37,14 +37,15 @@ The tool inspects files at the raw-byte / structural level — never opening the
 
 ## Technology Stack
 
-- **Language:** Python 3.10+
-- **CLI framework:** Typer (`typer[all]`) with Rich output
+- **Language:** Python 3.12+
+- **CLI framework:** Typer with Rich output
 - **Dependency manager:** uv (with `exclude-newer = "14 days ago"` for supply-chain safety)
 - **Build backend:** Hatchling
-- **Linter/formatter:** Ruff
-- **Test framework:** pytest
-- **External binaries:** exiftool, qpdf, poppler-utils, mupdf-tools, oletools, ripgrep, p7zip
-- **Bundled scripts:** Didier Stevens' `pdfid.py`, `pdf-parser.py`, `rtfdump.py` (BSD 2-Clause)
+- **Linter/formatter/typechecker:** Ruff + basedpyright (`standard`)
+- **Test framework:** pytest + pytest-cov
+- **External binaries:** file, exiftool, qpdf, poppler-utils, mupdf-tools, p7zip-full (+ optional unrar, imagemagick, steghide, stegseek, pngcheck, jq, ffprobe)
+- **Core Python deps:** typer, rich, defusedxml, extract_msg, liblnk-python, oletools
+- **Bundled scripts:** Didier Stevens' `pdfid.py`, `pdf_parser.py`, `rtfdump.py` (BSD 2-Clause; invoked in-process via `canary_scan.lib.pdf_inspect`)
 
 ### Development Tooling
 
@@ -60,7 +61,7 @@ The tool inspects files at the raw-byte / structural level — never opening the
 ```
 canary-scan/
 ├── .agents/                   # Agent configuration (rules, context, workflows, skills)
-├── .github/workflows/         # CI (ci.yml) + PyPI publish (publish.yml)
+├── .github/workflows/         # project-tests.yml, publish.yml, docker-build.yml, docs.yml, security.yml
 ├── src/
 │   └── canary_scan/
 │       ├── __init__.py
@@ -115,7 +116,7 @@ canary-scan/
 
 | Name | Input | Output | Description |
 |---|---|---|---|
-| inventory | dumpdir | `canary-scan-inventory.json` | Walk filesystem, sha256, stat, `file(1)` mime, bucket classification |
+| inventory | dumpdir | `canary-scan-inventory-records.json` + `canary-scan-inventory.json` | Walk filesystem, sha256, stat, `file(1)` mime, bucket classification (`no_bucket_check` findings only in `inventory.json`) |
 | metadata | inventory | `canary-scan-metadata.json` | `exiftool -a -G -j -r` per file; flag PII, unique IDs, URLs in metadata |
 | remote-refs | inventory | `canary-scan-remote-refs.json` | Per-bucket: PDF keywords/URIs, RTF objdata, OOXML external rels, OLE VBA, HTML beacons, email tracking pixels, CSV formula injection, XML XXE, archive recursion |
 | embedded | inventory | `canary-scan-embedded.json` + `canary-scan-embedded/` | Extract embedded objects: pdfimages, rtfobj, OOXML parts, OLE streams |

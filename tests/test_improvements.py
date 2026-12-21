@@ -75,16 +75,19 @@ def test_scanners_emit_info_on_exception(tmp_path):
         findings = _process_embedded_record(rec, tmp_path, logger)
         assert len(findings) == 1
         assert findings[0].severity == "info"
+        assert findings[0].category == "scan_error"
         assert "embedded stage error: embedded error" in findings[0].finding
 
     with patch("canary_scan.scanners.stego.scan_image", side_effect=ValueError("stego error")):
         findings = _process_stego_record(rec, logger, None)
         assert len(findings) == 1
         assert findings[0].severity == "info"
+        assert findings[0].category == "scan_error"
         assert "stego stage error: stego error" in findings[0].finding
 
     with patch("canary_scan.scanners.metadata.safe_subprocess", side_effect=ValueError("metadata error")):
         path, fields, findings = _process_metadata_record(rec, logger)
         assert len(findings) == 1
         assert findings[0].severity == "info"
+        assert findings[0].category == "scan_error"
         assert "metadata stage error: metadata error" in findings[0].finding

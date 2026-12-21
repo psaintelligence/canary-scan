@@ -1,4 +1,4 @@
-.PHONY: help setup vendor sync sync-frozen test test-verbose lint format lint-fix typecheck run deps scan stage report fixtures clean bump-patch bump-minor docs-sync docs-build docs-serve
+.PHONY: help setup vendor sync sync-frozen test test-verbose test-cov lint format lint-fix typecheck smoke-wheel run deps scan stage report fixtures clean bump-patch bump-minor docs-sync docs-build docs-serve
 
 .DEFAULT_GOAL := help
 
@@ -20,10 +20,12 @@ help:
 	@echo "  make sync-frozen  - Re-sync dependencies from frozen lockfile"
 	@echo "  make test         - Run tests (ARGS=\"<pytest args>\" to filter)"
 	@echo "  make test-verbose - Run tests with verbose output"
+	@echo "  make test-cov     - Run tests with pytest-cov coverage report"
 	@echo "  make lint         - Run linting and format checks (ruff) (ARGS=\"<ruff args>\")"
 	@echo "  make format       - Format code (ruff)"
 	@echo "  make lint-fix     - Auto-fix lint issues and format"
 	@echo "  make typecheck    - Run type checking (basedpyright)"
+	@echo "  make smoke-wheel  - Build wheel and verify isolated install & bundled metadata"
 	@echo "  make run          - Run canary-scan CLI (RUN_ARGS=\"<cli args>\"; default --guide)"
 	@echo "  make deps         - canary-scan deps  (ARGS=\"<args>\" to pass flags)"
 	@echo "  make scan         - canary-scan scan  (ARGS=\"<args>\" to pass flags)"
@@ -65,6 +67,10 @@ test:
 test-verbose:
 	$(UV) run --extra test pytest tests/ -v $(ARGS)
 
+# Run tests with coverage
+test-cov:
+	$(UV) run --extra test pytest --cov=canary_scan --cov-report=term-missing tests/ $(ARGS)
+
 # Lint and format check
 lint:
 	$(UV) run --extra test ruff check src/canary_scan/ tests/ $(ARGS)
@@ -82,6 +88,14 @@ lint-fix:
 # Typecheck
 typecheck:
 	$(UV) run --extra test basedpyright $(ARGS)
+
+# Build wheel and verify isolated install & bundled metadata (works offline)
+smoke-wheel:
+	@tmpdist=$$(mktemp -d) && tmpvenv=$$(mktemp -d) && trap 'rm -rf "$$tmpdist" "$$tmpvenv"' EXIT && \
+		$(UV) build --wheel --out-dir "$$tmpdist" && \
+		UV_CACHE_DIR=/tmp/.uv-cache-canary-scan UV_LINK_MODE=copy uv venv "$$tmpvenv" && \
+		UV_CACHE_DIR=/tmp/.uv-cache-canary-scan UV_LINK_MODE=copy uv pip install --python "$$tmpvenv/bin/python" --no-deps "$$tmpdist"/*.whl && \
+		"$$tmpvenv/bin/python" -c "import canary_scan, importlib.resources as r; p = r.files('canary_scan.bundled') / 'VERSIONS.txt'; assert p.is_file(), 'VERSIONS.txt missing from wheel'; print(f'Wheel smoke check OK (canary-scan {canary_scan.__version__})')"
 
 # Run canary-scan CLI (override: make run RUN_ARGS="deps --fix-hints")
 RUN_ARGS ?= --guide

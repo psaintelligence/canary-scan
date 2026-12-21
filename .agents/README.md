@@ -1,5 +1,5 @@
 
-# `.agent/` — Agent Configuration
+# `.agents/` — Agent Configuration
 
 This directory governs agent behaviour for the `canary-scan` project. It contains four subdirectories:
 
@@ -31,8 +31,8 @@ Context files explain what the project is, how it is built, and why.
 | File | Contains |
 |---|---|
 | [`context/architecture.md`](./context/architecture.md) | Stack, repo structure, data-flow phasing, core principles. |
-| [`context/architecture-decisions.md`](./context/architecture-decisions.md) | Lightweight ADRs: Python 3.12+ (not 3.13), Typer CLI, JSONL output, read-only mount enforcement, bundled scripts, flock+audit trail, uv/hatchling/ruff, 12 file-type buckets, SARIF output. |
-| [`context/development-phase.md`](./context/development-phase.md) | Pre-alpha constraints: breaking changes allowed, no backward compatibility, refactor aggressively, keep docs current. |
+| [`context/architecture-decisions.md`](./context/architecture-decisions.md) | Lightweight ADRs: Python 3.12+, Typer CLI, JSONL output, warn-only read-only mount check, bundled scripts, flock+audit trail, uv/hatchling/ruff/basedpyright, 13 file-type buckets, SARIF output. |
+| [`context/development-phase.md`](./context/development-phase.md) | Release phase notes (alpha on PyPI & GHCR; follow SemVer and avoid silent breaking changes outside planned bumps). |
 
 ---
 

@@ -18,21 +18,22 @@
 | **XML** | `.xml` `.xsd` `.xsl` | XXE general/parameter/`PUBLIC` entity references, XSLT `document()` calls, external DTD references |
 | **Archive** | `.zip` `.tar` `.tar.gz` `.tgz` `.7z` `.rar` `.iso` `.cab` `.epub` `.chm` | Recursive member scanning (depth- and size-limited), zip-slip and symlink/hardlink/device validation |
 | **Shortcut** | `.lnk` | Windows LNK shortcut target and UNC network path parsing via `liblnk-python` (handled in `remote-refs`) |
-| **Specialised** | audio, video, fonts, DICOM, iWork, OneNote | Metadata fingerprints, unique device/hardware IDs (opt-in via `--enable-specialized`) |
+| **Specialised** | audio, video, fonts, DICOM, iWork, OneNote | Dedicated optional scanners (`fonttools`, `pydicom`, `mutagen`, `ffprobe`, `pyOneNote`, iWork plist/zip) + `exiftool` metadata (plus `.wav` for `steghide`); opt-in via `--enable-specialized` |
 
 ---
 
 ## Specialised file types
 
-Specialised types require additional Python packages and must be explicitly enabled with `--enable-specialized`:
+Specialised extensions are routed to dedicated format-specific scanners when `--enable-specialized` is enabled (missing optional Python libraries are skipped gracefully with a log message).
 
 | File type | Python package / tool | What is checked |
 |---|---|---|
-| Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `fonttools` | Font name table entries, unique IDs, embedded metadata |
-| DICOM (`.dcm`) | `pydicom` | Patient/device/institution metadata, UID fingerprinting |
-| Audio (`.mp3`, `.m4a`, `.flac`, `.wav`, `.aac`) | `mutagen` | ID3 tags, APIC embedded images, unique identifiers (`.wav`/`.au` also checked by `steghide`) |
-| Video (`.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`) | `ffprobe` | Container metadata, encoder fingerprints |
-| OneNote (`.one`) | `pyOneNote` | Embedded objects, metadata |
+| Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `fonttools` | Font name table entries, unique IDs (`nameID 3`), embedded URLs/canarytokens |
+| DICOM (`.dcm`) | `pydicom` | Patient/device/institution PII tags, UID fingerprinting, URLs in string tags |
+| Audio (`.mp3`, `.m4a`, `.flac`, `.wav`, `.aac`) | `mutagen` | ID3/metadata tags, `APIC`/`covr` embedded cover art, unique IDs (`.wav`/`.au` also checked by `steghide`) |
+| Video (`.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`) | `ffprobe` | Container/stream tags, encoder & GPS/location metadata, URLs |
+| iWork (`.pages`, `.numbers`, `.key`) | stdlib `zipfile` | Bounded scan of `.xml`/`.plist`/`.iwa` members for remote URLs/canarytokens & encryption |
+| OneNote (`.one`) | `pyOneNote` (optional) + raw | Embedded file listings (when `pyOneNote` is installed) plus bounded UTF-8/UTF-16LE URL/URI scan |
 
 Install specialised deps:
 
@@ -44,7 +45,13 @@ pip install "canary-scan[specialized]"
 
 ## Adding new file types
 
-`canary-scan` uses a stage registry pattern. New file type handlers can be registered without modifying core code. See the `StageRegistry` in `canary_scan/lib/orchestrator.py` and the existing scanner modules under `canary_scan/scanners/` for reference implementations.
+To add support for a new file type:
+
+1. Map the extension in `EXTENSION_BUCKETS` (and add a `Bucket` enum member if needed) in `canary_scan/lib/config.py`.
+2. Add a MIME fallback rule in `canary_scan/lib/type_detect.py` if extensionless detection is desired.
+3. Add a bucket handler under `canary_scan/scanners/remote_refs/` (and optionally `embedded.py` and `uniqueness.py`).
+
+To add a whole new **pipeline stage**, register a subclass of `Stage` with `StageRegistry` in `canary_scan/lib/orchestrator.py`.
 
 ---
 

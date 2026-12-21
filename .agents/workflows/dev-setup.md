@@ -102,11 +102,11 @@ make fixtures
 These are external binaries not managed by uv:
 
 ```bash
-sudo apt install libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
-    ripgrep unzip p7zip-full
+sudo apt install file libimage-exiftool-perl qpdf poppler-utils mupdf-tools \
+    p7zip-full
 ```
 
-Optional: `unrar`, `imagemagick`, `steghide`, `stegseek`, `peepdf`, `pngcheck`, `jq`.
+Optional: `unrar`, `imagemagick`, `steghide`, `stegseek`, `pngcheck`, `jq`, `ffprobe`.
 
 Run `canary-scan deps` to check and `canary-scan deps --fix-hints` for install hints.
 

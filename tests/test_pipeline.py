@@ -120,7 +120,7 @@ def test_pipeline_stdout_is_clean_jsonl(fixtures_dir, tmp_path, capsys):
             state=state,
             datasource=fixtures_dir,
             outdir=outdir,
-            stages=["inventory", "report"],
+            stages=["inventory", "remote-refs", "report"],
             fmt="json",
             stdout=True,
             severity_threshold="info",

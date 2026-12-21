@@ -8,7 +8,7 @@ import stat
 import time
 from pathlib import Path
 
-from canary_scan.lib.config import Bucket
+from canary_scan.lib.config import INVENTORY_RECORDS_FILE, STAGE_ARTEFACTS, Bucket
 from canary_scan.lib.models import FileRecord, Finding, make_info_finding
 from canary_scan.lib.runners import RunLogger, safe_subprocess
 from canary_scan.lib.type_detect import detect_bucket, extension_of
@@ -89,7 +89,7 @@ def run(
     from rich.console import Console
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeRemainingColumn
 
-    from canary_scan.lib.io import write_jsonl
+    from canary_scan.lib.io import write_file_records, write_jsonl
 
     all_files = scan_datasource(datasource)
     logger.log(f"Stage inventory: found {len(all_files)} files")
@@ -154,26 +154,7 @@ def run(
                         )
                 progress.advance(task)
 
-    write_jsonl(
-        (
-            Finding(
-                file=r.path,
-                sha256=r.sha256,
-                file_type=r.extension or r.bucket.value,
-                bucket=r.bucket,
-                stage="inventory",
-                category="no_bucket_check" if r.bucket == Bucket.OTHER else "inventory",
-                subcategory="",
-                finding="file inventoried",
-                evidence="",
-                tool="canary-scan",
-                severity="info",
-                confidence=0.0,
-                extras=r.to_dict(),
-            )
-            for r in records
-        ),
-        outdir / "canary-scan-inventory.json",
-    )
-    logger.log(f"Stage inventory: wrote {len(records)} inventory records")
+    write_file_records(records, outdir / INVENTORY_RECORDS_FILE)
+    write_jsonl(findings, outdir / STAGE_ARTEFACTS["inventory"])
+    logger.log(f"Stage inventory: wrote {len(records)} inventory records and {len(findings)} findings")
     return records, findings
