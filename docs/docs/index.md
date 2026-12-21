@@ -1,9 +1,11 @@
-# PSA Intelligence Canary Scan 
+# Canary Scan
 
 [![pypi](https://img.shields.io/pypi/v/canary-scan.svg)](https://pypi.org/project/canary-scan/)
 [![python](https://img.shields.io/pypi/pyversions/canary-scan.svg)](https://github.com/psaintelligence/canary-scan/)
 [![build tests](https://github.com/psaintelligence/canary-scan/actions/workflows/project-tests.yml/badge.svg)](https://github.com/psaintelligence/canary-scan/actions/workflows/project-tests.yml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-green.svg)](https://github.com/psaintelligence/canary-scan)
+
+Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)**.
 
 <img src="assets/img/canary-scan-logo.png" align="right" width="140" style="margin-left: 20px; margin-bottom: 20px;" alt="canary-scan logo">
 

@@ -1,10 +1,12 @@
-# PSA Intelligence Canary Scan
+# Canary Scan
 
 [![PyPI](https://img.shields.io/pypi/v/canary-scan.svg)](https://pypi.org/project/canary-scan/)
 [![Python](https://img.shields.io/pypi/pyversions/canary-scan.svg)](https://pypi.org/project/canary-scan/)
 [![Tests](https://github.com/psaintelligence/canary-scan/actions/workflows/project-tests.yml/badge.svg?branch=main)](https://github.com/psaintelligence/canary-scan/actions/workflows/project-tests.yml)
 [![Docs](https://github.com/psaintelligence/canary-scan/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/canary-scan/actions/workflows/docs.yml)
 [![License](https://img.shields.io/github/license/psaintelligence/canary-scan.svg)](https://github.com/psaintelligence/canary-scan/blob/main/LICENSE)
+
+Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)**.
 
 **Scan document data-sources for canaries, trackers, web beacons, and per-recipient fingerprints before interacting with supplied datasets.**
 
