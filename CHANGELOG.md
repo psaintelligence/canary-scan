@@ -5,6 +5,13 @@ All notable changes to `canary-scan` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2027-01-01
+
+### Fixed
+- Classified `.bz2`, `.tbz2`, `.xz`, `.txz` and `bzip2`/`xz compressed` MIME types into `Bucket.ARCHIVE` so compressed tarballs are scanned by `c_archive`.
+- Added `file://`, `dns://`, and `ms-officecmd`/`ms-msdt` URI scanning to `c_email` HTML parts.
+- Fixed stale `Makefile` `--bucket` example, updated stage/install/file-types docs (`canary-scan-inventory-records.json`, in-process `pdf_inspect`, Docker optional tools note), aligned `pyproject.toml` to PEP 639 SPDX `license = "Apache-2.0"` with `"Bug Tracker"` URL, and added workflow `concurrency:` groups.
+
 ## [0.3.1] - 2026-12-21
 
 ### Fixed

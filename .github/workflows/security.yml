@@ -11,6 +11,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   security:
     uses: psaintelligence/github-workflows-public/.github/workflows/security-python.yml@d7eb5e4656e00aab25d691b7aa3e2148ba8c4b0b # v1.3.0

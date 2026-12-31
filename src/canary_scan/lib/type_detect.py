@@ -22,7 +22,12 @@ def detect_bucket(file_path: str, mime: str = "", enable_specialized: bool = Fal
         return Bucket.OLE
     if "zip archive" in lowered_mime:
         return Bucket.ARCHIVE
-    if "tar archive" in lowered_mime or "gzip" in lowered_mime:
+    if (
+        "tar archive" in lowered_mime
+        or "gzip" in lowered_mime
+        or "bzip2" in lowered_mime
+        or "xz compressed" in lowered_mime
+    ):
         return Bucket.ARCHIVE
     if "jpeg" in lowered_mime or "png" in lowered_mime or "gif" in lowered_mime:
         return Bucket.IMAGE

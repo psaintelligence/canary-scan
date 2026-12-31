@@ -410,6 +410,51 @@ def c_email(rec: FileRecord, logger: RunLogger, extra_patterns: tuple[str, ...] 
                             0.9,
                         )
                     )
+                for file_uri in FILE_URI_RE.findall(html):
+                    cleaned = file_uri.strip().strip("><\"'").rstrip(");,")
+                    findings.append(
+                        Finding.from_file_record(
+                            rec,
+                            "remote-refs",
+                            "active_url",
+                            "eml_file_uri",
+                            f"Email HTML references file:// URI: {cleaned}",
+                            cleaned,
+                            "email",
+                            Severity.HIGH,
+                            0.85,
+                        )
+                    )
+                for dns_uri in DNS_URI_RE.findall(html):
+                    cleaned = dns_uri.strip().strip("><\"'").rstrip(");,")
+                    findings.append(
+                        Finding.from_file_record(
+                            rec,
+                            "remote-refs",
+                            "active_url",
+                            "eml_dns_uri",
+                            f"Email HTML references dns:// URI: {cleaned}",
+                            cleaned,
+                            "email",
+                            Severity.CRITICAL,
+                            0.9,
+                        )
+                    )
+                for office_uri in OFFICE_URI_RE.findall(html):
+                    cleaned = office_uri.strip().strip("><\"'").rstrip(");,")
+                    findings.append(
+                        Finding.from_file_record(
+                            rec,
+                            "remote-refs",
+                            "active_url",
+                            "ms_office_uri",
+                            f"Email HTML references handler URI: {cleaned}",
+                            cleaned,
+                            "email",
+                            Severity.CRITICAL,
+                            0.95,
+                        )
+                    )
     return findings
 
 

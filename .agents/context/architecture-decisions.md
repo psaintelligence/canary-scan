@@ -61,7 +61,7 @@ The read-only recommendation remains best practice for evidence integrity, but e
 
 **Context:** The Didier Stevens suite (`pdfid.py`, `pdf-parser.py`, `rtfdump.py`) is not on PyPI and not in apt. In air-gapped environments, network access to fetch them at runtime is unavailable.
 
-**Decision:** Bundle the scripts inside `src/canary_scan/bundled/` with provenance headers. `src/canary_scan/bundled/fetch.sh` fetches them from the Didier Stevens Beta GitHub repo at build time, records commit SHA + version + date in `VERSIONS.txt`. Invoked via `python -m canary_scan.bundled.pdfid`.
+**Decision:** Bundle the scripts inside `src/canary_scan/bundled/` with provenance headers. `src/canary_scan/bundled/fetch.sh` fetches them from the Didier Stevens Beta GitHub repo at build time, records commit SHA + version + date in `VERSIONS.txt`. Invoked in-process via `canary_scan.lib.pdf_inspect`.
 
 **Consequences:** Package size increases by ~50KB. License compliance via `src/canary_scan/bundled/README.md` (BSD 2-Clause). Updates require re-running `make vendor`.
 

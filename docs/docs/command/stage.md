@@ -55,8 +55,8 @@ canary-scan stage stego /mnt/datasource --force
 
 | Stage | Output artefact | Description |
 |---|---|---|
-| `inventory` | `canary-scan-inventory.json` | File walk, SHA-256 hashes, MIME types, bucket classification |
-| `metadata` | `canary-scan-metadata.json` | exiftool extraction, tracking URLs, GPS/serial/PII indicators |
+| `inventory` | `canary-scan-inventory-records.json`, `canary-scan-inventory.json` | File walk, SHA-256 hashes, MIME types, bucket classification (`inventory-records.json` stores file records; `inventory.json` holds `no_bucket_check` findings) |
+| `metadata` | `canary-scan-metadata.json`, `canary-scan-metadata-cache.json` | exiftool extraction, tracking URLs, GPS/serial/PII indicators |
 | `remote-refs` | `canary-scan-remote-refs.json` | XXE, tracking pixels, formula injections, remote template links, OLE hyperlinks |
 | `embedded` | `canary-scan-embedded.json` | Nested binaries, OLE/ActiveX objects, raster image extraction |
 | `stego` | `canary-scan-stego.json` | Steghide/stegseek carrier checks, QR code URL detection, EXIF thumbnail mismatch |
@@ -64,4 +64,4 @@ canary-scan stage stego /mnt/datasource --force
 | `report` | `canary-scan-report.json` (and `.csv`, `.sarif`) | Merge, deduplicate, filter by severity, emit final report |
 
 !!! note
-    The `inventory` stage must run first — all subsequent stages consume `canary-scan-inventory.json`. If you use `--resume` (the default), the inventory will be reused automatically.
+    The `inventory` stage must run first — all subsequent stages consume `canary-scan-inventory-records.json`. If you use `--resume` (the default), the inventory will be reused automatically.

@@ -20,7 +20,7 @@ When documentation conflicts, rules > context > workflows > project README.
 
 `canary-scan` is a Python CLI tool that scans document dumps for canaries, trackers, web beacons, and per-recipient fingerprints **before** a practitioner opens any file in its native viewer. It is designed for investigation, legal disclosure, and leak-analysis workflows where the dump may contain deliberate or indirect mechanisms that alert an external party that the data is being observed.
 
-The tool inspects files at the raw-byte / structural level — never opening them in Acrobat, Word, image viewers, or other trigger surfaces. It extracts metadata, embedded objects, remote references, steganographic carriers, and near-duplicate fingerprints across 12 file-type buckets.
+The tool inspects files at the raw-byte / structural level — never opening them in Acrobat, Word, image viewers, or other trigger surfaces. It extracts metadata, embedded objects, remote references, steganographic carriers, and near-duplicate fingerprints across 13 file-type buckets (12 default + 1 opt-in `specialized`).
 
 ---
 
@@ -74,9 +74,12 @@ canary-scan/
 │       ├── lib/
 │       │   ├── config.py          # Dep registry, severity, buckets, CLI options
 │       │   ├── deps.py            # Dependency checking
+│       │   ├── filters.py         # Allowlist/denylist/noise filtering
 │       │   ├── guide.py           # --guide workflow text
 │       │   ├── io.py              # JSONL/CSV/SARIF/stdout writers
 │       │   ├── models.py          # Finding, FileRecord dataclasses
+│       │   ├── orchestrator.py    # Pipeline stage execution & resume logic
+│       │   ├── pdf_inspect.py     # In-process pdfid/pdf_parser/rtfdump runner
 │       │   ├── runners.py         # safe_subprocess + log
 │       │   ├── safety.py          # Read-only mount enforcement
 │       │   ├── state.py           # state.json, runs[] audit, flock
@@ -84,7 +87,7 @@ canary-scan/
 │       ├── scanners/              # Stage scanners
 │       │   ├── inventory.py       # sha256, stat, file(1), bucket detection
 │       │   ├── metadata.py        # exiftool -a -G -j extraction
-│       │   ├── remote_refs.py     # Per-bucket tracking scanners
+│       │   ├── remote_refs/       # Modular per-bucket tracking scanners
 │       │   ├── embedded.py        # nested extraction
 │       │   ├── stego.py           # stego checks
 │       │   └── uniqueness.py      # near-duplicate clustering
@@ -143,14 +146,14 @@ UV_LINK_MODE=copy \
 uv run pytest tests/ -v
 ```
 
-For first-time setup, sync, etc., see `.agent/workflows/dev-setup.md`.
+For first-time setup, sync, etc., see `.agents/workflows/dev-setup.md`.
 
 ---
 
 ## Additional Documentation
 
-- **[`.agent/README.md`](../README.md)** — Agent index, rules, skills, workflows, project spec.
-- **[`development-phase.md`](development-phase.md)** — Pre-alpha development constraints.
+- **[`.agents/README.md`](../README.md)** — Agent index, rules, skills, workflows, project spec.
+- **[`development-phase.md`](development-phase.md)** — Alpha release constraints.
 - **[`architecture-decisions.md`](architecture-decisions.md)** — Architecture Decision Records (ADRs).
 - **[`dev-setup.md`](../workflows/dev-setup.md)** — Detailed environment setup steps.
 - **[`uv-commands.md`](../workflows/uv-commands.md)** — How to run uv correctly.

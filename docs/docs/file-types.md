@@ -65,4 +65,4 @@ To add a whole new **pipeline stage**, register a subclass of `Stage` with `Stag
 | `pdf-parser` | Extract objects and analyse PDF structure | BSD 2-Clause |
 | `rtfdump` | Analyse and dump elements of RTF files | BSD 2-Clause |
 
-The bundled modules run directly via `python -m canary_scan.bundled.*` without requiring external installation. Provenance and commit pins are recorded in `src/canary_scan/bundled/VERSIONS.txt`.
+The bundled modules are invoked in-process via `canary_scan.lib.pdf_inspect` without requiring external installation. Provenance and commit pins are recorded in `src/canary_scan/bundled/VERSIONS.txt`.

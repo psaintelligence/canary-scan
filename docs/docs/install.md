@@ -166,4 +166,6 @@ pipx install --pip-args="--no-index --find-links ./wheelhouse" canary-scan
 ```
 
 !!! note "Bundled tools"
-    `canary-scan` bundles verbatim, commit-pinned copies of Didier Stevens' `pdfid`, `pdf-parser`, and `rtfdump` scripts from `DidierStevens/DidierStevensSuite` for air-gap-friendly operation, invoked directly via `python -m canary_scan.bundled.*`. See `src/canary_scan/bundled/README.md` and `VERSIONS.txt` for provenance and licensing.
+    `canary-scan` bundles verbatim, commit-pinned copies of Didier Stevens' `pdfid`, `pdf-parser`, and `rtfdump` scripts from `DidierStevens/DidierStevensSuite` for air-gap-friendly operation, invoked in-process via `canary_scan.lib.pdf_inspect`. See `src/canary_scan/bundled/README.md` and `VERSIONS.txt` for provenance and licensing.
+
+    In the official Docker image (`ghcr.io/psaintelligence/canary-scan`), optional specialized extras (`fonttools`, `pydicom`, `mutagen`) are pre-installed, while heavy/optional tools (`ffprobe` from `ffmpeg` and `pyOneNote`) are omitted by default to keep the container image lean.

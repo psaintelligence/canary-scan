@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**IMPORTANT: This project is in EARLY ACTIVE DEVELOPMENT (Pre-Alpha)**
+**IMPORTANT: This project is in Alpha (`0.x`, published on PyPI and GHCR)**
 
-**Status:** Foundational architecture and data models are being established. No production deployment exists yet.
+**Status:** Published as `canary-scan` on PyPI and `ghcr.io/psaintelligence/canary-scan` on GHCR. Follow SemVer discipline (`0.x`): keep CLI flags, exit codes, and JSON/CSV/SARIF output schemas backwards-compatible within minor releases, and document any breaking changes in `CHANGELOG.md`.
 
 ## Development Constraints
 

@@ -95,9 +95,9 @@ for _ext in ("csv", "tsv"):
     EXTENSION_BUCKETS[f".{_ext}"] = Bucket.CSV
 for _ext in ("xml", "xsd", "xsl"):
     EXTENSION_BUCKETS[f".{_ext}"] = Bucket.XML
-for _ext in ("zip", "tar", "tgz", "7z", "rar", "iso", "cab", "epub", "chm"):
+for _ext in ("zip", "tar", "tgz", "tbz2", "txz", "7z", "rar", "iso", "cab", "epub", "chm"):
     EXTENSION_BUCKETS[f".{_ext}"] = Bucket.ARCHIVE
-for _ext in ("gz",):
+for _ext in ("gz", "bz2", "xz"):
     EXTENSION_BUCKETS[f".{_ext}"] = Bucket.ARCHIVE
 
 SPECIALIZED_EXTENSIONS = {

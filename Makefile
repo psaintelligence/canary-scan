@@ -103,7 +103,7 @@ run:
 	$(UV) run --extra test canary-scan $(RUN_ARGS)
 
 # Subcommand shortcuts — equivalent to: make run RUN_ARGS="<cmd> $(ARGS)"
-# Examples: make deps, make deps ARGS="--fix-hints", make scan ARGS="/path --bucket pdf"
+# Examples: make deps, make deps ARGS="--fix-hints", make scan ARGS="/path --format sarif"
 deps scan stage report:
 	$(UV) run --extra test canary-scan $@ $(ARGS)
 

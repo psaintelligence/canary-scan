@@ -7,7 +7,7 @@ name = "canary-scan"
 dynamic = ["version"]
 description = "Scan a document dump for canaries, trackers, web beacons, and per-recipient fingerprints before interacting with the data."
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 requires-python = ">=3.12"
 authors = [
     { name = "Nicholas de Jong", email = "ndejong@psaintelligence.com" },
@@ -17,7 +17,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Information Technology",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
@@ -63,6 +62,7 @@ canary-scan = "canary_scan.main:app"
 Homepage = "https://github.com/psaintelligence/canary-scan"
 Repository = "https://github.com/psaintelligence/canary-scan"
 Documentation = "https://psaintelligence.github.io/canary-scan/"
+"Bug Tracker" = "https://github.com/psaintelligence/canary-scan/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/canary_scan"]

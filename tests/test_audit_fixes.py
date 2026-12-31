@@ -494,3 +494,38 @@ def test_deps_includes_file_and_colors_resolved_tags():
     assert "[cyan]\\[apt][/cyan]" in format_hint_rich("[apt] qpdf")
     assert "[cyan]\\[rpm][/cyan]" in format_hint_rich("[rpm] qpdf")
     assert "[cyan]\\[apk][/cyan]" in format_hint_rich("[apk] qpdf")
+
+
+def test_archive_bucket_covers_bzip2_and_xz():
+    """bzip2/xz tarballs classify into Bucket.ARCHIVE by extension and MIME."""
+    from canary_scan.lib.type_detect import detect_bucket
+
+    for name in ("dump.tar.bz2", "dump.tbz2", "dump.tar.xz", "dump.txz"):
+        assert detect_bucket(name) == Bucket.ARCHIVE
+    assert detect_bucket("blob", mime="bzip2 compressed data") == Bucket.ARCHIVE
+    assert detect_bucket("blob", mime="XZ compressed data") == Bucket.ARCHIVE
+
+
+def test_c_email_detects_file_dns_and_office_uris(tmp_path):
+    """c_email scans HTML parts for file://, dns://, and ms-officecmd/ms-msdt URIs."""
+    from canary_scan.scanners.remote_refs import c_email
+
+    eml = tmp_path / "alert.eml"
+    eml.write_text(
+        "From: a@example.com\n"
+        "To: b@example.com\n"
+        "Subject: test\n"
+        "MIME-Version: 1.0\n"
+        "Content-Type: text/html; charset=utf-8\n\n"
+        '<a href="file://10.0.0.1/share/doc.docx">x</a>'
+        '<a href="dns://tok.canarytokens.com/a">y</a>'
+        '<a href="ms-msdt:/id PCWDiagnostic">z</a>',
+        encoding="utf-8",
+    )
+    rec = _make_rec(eml, Bucket.EMAIL)
+    logger = RunLogger(tmp_path / "run.log")
+    findings = c_email(rec, logger)
+    subcats = {f.subcategory for f in findings}
+    assert "eml_file_uri" in subcats
+    assert "eml_dns_uri" in subcats
+    assert "ms_office_uri" in subcats

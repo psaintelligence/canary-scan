@@ -62,6 +62,10 @@ link = "https://github.com/psaintelligence/canary-scan"
 icon = "fontawesome/brands/python"
 link = "https://pypi.org/project/canary-scan/"
 
+[[project.extra.social]]
+icon = "octicons/browser-16"
+link = "https://www.psaintelligence.com"
+
 [project.markdown_extensions.abbr]
 [project.markdown_extensions.admonition]
 [project.markdown_extensions.attr_list]
