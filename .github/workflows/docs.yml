@@ -24,7 +24,7 @@ concurrency:
 jobs:
   build:
     if: github.event_name == 'pull_request'
-    uses: psaintelligence/github-workflows-public/.github/workflows/docs-zensical-build.yml@d7eb5e4656e00aab25d691b7aa3e2148ba8c4b0b # v1.3.0
+    uses: psaintelligence/github-workflows-public/.github/workflows/docs-zensical-build.yml@f6fd5376f02903ce625bc58350fd165b730baac6 # v1.3.2
     permissions:
       contents: read
     secrets:
@@ -32,7 +32,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request'
-    uses: psaintelligence/github-workflows-public/.github/workflows/docs-zensical.yml@d7eb5e4656e00aab25d691b7aa3e2148ba8c4b0b # v1.3.0
+    uses: psaintelligence/github-workflows-public/.github/workflows/docs-zensical.yml@f6fd5376f02903ce625bc58350fd165b730baac6 # v1.3.2
     permissions:
       contents: read
       pages: write
