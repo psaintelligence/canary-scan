@@ -111,3 +111,25 @@ alternate_style = true
 
 [project.markdown_extensions."pymdownx.tasklist"]
 custom_checkbox = true
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = "CLI tool to scan document dumps for canaries, trackers, web beacons, and per-recipient fingerprints before interacting with data, maintained by PSA Intelligence Pte Ltd."
+
+[project.plugins.llmstxt.sections]
+"Overview" = [
+    "index.md",
+    "install.md",
+    "workflow.md",
+    "file-types.md",
+]
+"Commands" = [
+    "command/scan.md",
+    "command/stage.md",
+    "command/report.md",
+    "command/deps.md",
+]
+"Project" = [
+    "project.md",
+    "license.md",
+]

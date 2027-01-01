@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Canary Scan Documentation"
 requires-python = ">=3.12, <4"
 dependencies = [
-    "zensical>=0.1.5",
+    "zensical>=0.1.6",
 ]
 
 [tool.uv]
