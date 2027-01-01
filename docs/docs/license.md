@@ -7,6 +7,6 @@
 See the full license text in the [LICENSE](https://github.com/psaintelligence/canary-scan/blob/main/LICENSE) file of the repository.
 
 ## Copyright
- - Copyright &copy; 2026 PSA Intelligence Pte Ltd
+ - Copyright &copy; 2026 Nicholas de Jong, [PSA Intelligence Pte Ltd](https://www.psaintelligence.com)
 
 All rights reserved.

@@ -6,8 +6,6 @@
 [![Docs](https://github.com/psaintelligence/canary-scan/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/canary-scan/actions/workflows/docs.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](https://github.com/psaintelligence/canary-scan/blob/main/LICENSE)
 
-Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)**.
-
 **Scan document data-sources for canaries, trackers, web beacons, and per-recipient fingerprints before interacting with supplied datasets.**
 
 When you receive a large document dump from an external party — a leak, legal disclosure, or investigation — those files and documents can contain deliberate or indirect canaries: tracking pixels, embedded JavaScript, remote template links, steganographic watermarks, or per-recipient metadata fingerprints that phone home the moment a file is opened.
@@ -73,4 +71,4 @@ at build time via `make vendor`; their provenance (commit SHA + version + date) 
 
 ## License
 
-Apache-2.0. Bundled third-party scripts (`pdfid`, `pdf-parser`, `rtfdump`) are BSD 2-Clause — see `src/canary_scan/bundled/README.md`.
+Apache-2.0 — [PSA Intelligence Pte Ltd](https://www.psaintelligence.com). Bundled third-party scripts (`pdfid`, `pdf-parser`, `rtfdump`) are BSD 2-Clause — see `src/canary_scan/bundled/README.md`.

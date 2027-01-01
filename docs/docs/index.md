@@ -6,8 +6,6 @@
 [![Docs](https://github.com/psaintelligence/canary-scan/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/canary-scan/actions/workflows/docs.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](https://github.com/psaintelligence/canary-scan/blob/main/LICENSE)
 
-Authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)**.
-
 <img src="assets/img/canary-scan-logo.png" align="right" width="140" style="margin-left: 20px; margin-bottom: 20px;" alt="canary-scan logo">
 
 **Scan document data-sources for canaries, trackers, web beacons, and per-recipient fingerprints before interacting with supplied datasets.**

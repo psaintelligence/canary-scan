@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 authors = [
-    { name = "Nicholas de Jong", email = "ndejong@psaintelligence.com" },
+    { name = "PSA Intelligence Pte Ltd", email = "contact@psaintelligence.com" },
 ]
 keywords = ["security", "canary", "canarytoken", "tracker", "forensics", "document", "opsec", "watermark", "steganography"]
 classifiers = [
