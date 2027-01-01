@@ -2,7 +2,7 @@
 site_name = "PSA Intelligence Canary Scan"
 site_url = "https://psaintelligence.github.io/canary-scan/"
 site_author = "PSA Intelligence Pte Ltd"
-site_description = "Scan document data-sources for canaries, trackers, web beacons, and fingerprints"
+site_description = "Scan document dumps for canaries, trackers, web beacons, and per-recipient fingerprints without opening files in native viewers."
 repo_url = "https://github.com/psaintelligence/canary-scan"
 repo_name = "psaintelligence/canary-scan"
 copyright = "Copyright &copy; 2026 PSA Intelligence Pte Ltd"

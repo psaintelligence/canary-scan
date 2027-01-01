@@ -34,7 +34,7 @@ ARG COMMIT_HASH=unknown
 ARG COMMIT_REF=unknown
 
 LABEL org.opencontainers.image.title="canary-scan" \
-      org.opencontainers.image.description="Scan document data-sources for canaries, trackers, web beacons, and per-recipient fingerprints without opening files in native viewers." \
+      org.opencontainers.image.description="Scan document dumps for canaries, trackers, web beacons, and per-recipient fingerprints without opening files in native viewers." \
       org.opencontainers.image.url="https://psaintelligence.github.io/canary-scan/" \
       org.opencontainers.image.source="https://github.com/psaintelligence/canary-scan" \
       org.opencontainers.image.documentation="https://psaintelligence.github.io/canary-scan/" \

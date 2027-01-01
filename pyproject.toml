@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "canary-scan"
 dynamic = ["version"]
-description = "Scan a document dump for canaries, trackers, web beacons, and per-recipient fingerprints before interacting with the data."
+description = "Scan document dumps for canaries, trackers, web beacons, and per-recipient fingerprints without opening files in native viewers."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
